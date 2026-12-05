@@ -1,0 +1,551 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  Database,
+  Home,
+  RotateCcw,
+  Users,
+  Wallet,
+} from "lucide-react";
+import {
+  createApartment,
+  createResident,
+  deleteApartment,
+  deleteDuesRecord,
+  deleteResident,
+  fetchDashboardData,
+  generateMonthlyDues,
+  recordDuesPayment,
+  resetDemoStore,
+  updateApartment,
+  updateResident,
+} from "@/lib/apartman-service";
+import { formatCurrency, TURKISH_MONTHS } from "@/lib/format";
+import type {
+  Apartment,
+  ApartmentInput,
+  ApartmentWithResidents,
+  BulkDuesInput,
+  DuesPaymentInput,
+  DuesRecordWithApartment,
+  Resident,
+  ResidentInput,
+} from "@/types/database";
+import { ApartmentModal } from "./apartment-modal";
+import { ApartmentsResidentsView } from "./apartments-residents-view";
+import { BulkDuesModal } from "./bulk-dues-modal";
+import { DuesTrackingView } from "./dues-tracking-view";
+import { PaymentModal } from "./payment-modal";
+import { ResidentModal } from "./resident-modal";
+import { SupabaseSetupModal } from "./supabase-setup-modal";
+
+type ActiveTab = "apartments" | "dues";
+
+export function ApartmanDashboard() {
+  const [periodYear, setPeriodYear] = useState(2026);
+  const [periodMonth, setPeriodMonth] = useState(12);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>("apartments");
+  const [mode, setMode] = useState<"supabase" | "demo">("demo");
+  const [apartments, setApartments] = useState<ApartmentWithResidents[]>([]);
+  const [duesRecords, setDuesRecords] = useState<DuesRecordWithApartment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Modal states
+  const [apartmentModalOpen, setApartmentModalOpen] = useState(false);
+  const [editingApartment, setEditingApartment] = useState<Apartment | null>(null);
+
+  const [residentModalOpen, setResidentModalOpen] = useState(false);
+  const [editingResident, setEditingResident] = useState<Resident | null>(null);
+  const [residentDefaultApartmentId, setResidentDefaultApartmentId] = useState<string | undefined>(
+    undefined
+  );
+
+  const [bulkDuesModalOpen, setBulkDuesModalOpen] = useState(false);
+  const [paymentRecord, setPaymentRecord] = useState<DuesRecordWithApartment | null>(null);
+  const [setupModalOpen, setSetupModalOpen] = useState(false);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((current) => (current === message ? null : current));
+    }, 3500);
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setErrorBanner(null);
+    try {
+      const payload = await fetchDashboardData(periodYear, periodMonth);
+      setMode(payload.mode);
+      setApartments(payload.apartments);
+      setDuesRecords(payload.duesRecords);
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : "Veriler yüklenirken bir hata oluştu. Supabase tablolarınızı kontrol edin."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [periodYear, periodMonth]);
+
+  useEffect(() => {
+    let active = true;
+    fetchDashboardData(periodYear, periodMonth)
+      .then((payload) => {
+        if (!active) return;
+        setMode(payload.mode);
+        setApartments(payload.apartments);
+        setDuesRecords(payload.duesRecords);
+        setErrorBanner(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setErrorBanner(
+          err instanceof Error
+            ? err.message
+            : "Veriler yüklenirken bir hata oluştu. Supabase tablolarınızı kontrol edin."
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [periodYear, periodMonth]);
+
+  const stats = useMemo(() => {
+    const totalApartments = apartments.length;
+    const occupiedCount = apartments.filter((a) => a.is_occupied).length;
+    const emptyCount = totalApartments - occupiedCount;
+
+    const activeResidents = apartments.flatMap((a) => a.residents.filter((r) => r.is_active));
+    const malikCount = activeResidents.filter((r) => r.role === "malik").length;
+    const kiraciCount = activeResidents.filter((r) => r.role === "kiraci").length;
+
+    const totalDue = duesRecords.reduce((sum, r) => sum + r.amount_due, 0);
+    const totalPaid = duesRecords.reduce((sum, r) => sum + r.amount_paid, 0);
+    const remainingDebt = Math.max(0, totalDue - totalPaid);
+    const collectionPct = totalDue > 0 ? Math.round((totalPaid / totalDue) * 100) : 0;
+
+    return {
+      totalApartments,
+      occupiedCount,
+      emptyCount,
+      activeResidentCount: activeResidents.length,
+      malikCount,
+      kiraciCount,
+      totalDue,
+      totalPaid,
+      remainingDebt,
+      collectionPct,
+    };
+  }, [apartments, duesRecords]);
+
+  // Apartment handlers
+  const handleApartmentSubmit = async (input: ApartmentInput) => {
+    if (editingApartment) {
+      await updateApartment(editingApartment.id, input);
+      showToast("Daire bilgileri güncellendi.");
+    } else {
+      await createApartment(input);
+      showToast("Yeni daire eklendi.");
+    }
+    await loadData();
+  };
+
+  const handleDeleteApartment = async (apartment: Apartment) => {
+    const confirmed = window.confirm(
+      `${apartment.block} Blok Daire ${apartment.door_number} kaydını ve bağlı tüm sakin/aidat kayıtlarını silmek istediğinize emin misiniz?`
+    );
+    if (!confirmed) return;
+    try {
+      await deleteApartment(apartment.id);
+      showToast(`${apartment.block} Blok Daire ${apartment.door_number} silindi.`);
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Daire silinemedi.");
+    }
+  };
+
+  // Resident handlers
+  const handleResidentSubmit = async (input: ResidentInput) => {
+    if (editingResident) {
+      await updateResident(editingResident.id, input);
+      showToast("Sakin bilgileri güncellendi.");
+    } else {
+      await createResident(input);
+      showToast("Yeni sakin daireye eklendi.");
+    }
+    await loadData();
+  };
+
+  const handleDeactivateResident = async (resident: Resident) => {
+    const confirmed = window.confirm(
+      `${resident.full_name} için bugünkü tarih ile ayrıldı işlemi yapılsın mı?`
+    );
+    if (!confirmed) return;
+    try {
+      await updateResident(resident.id, {
+        apartment_id: resident.apartment_id,
+        full_name: resident.full_name,
+        role: resident.role,
+        phone: resident.phone,
+        email: resident.email,
+        identity_no: resident.identity_no,
+        move_in_date: resident.move_in_date,
+        move_out_date: new Date().toISOString().slice(0, 10),
+        is_active: false,
+        is_primary_contact: false,
+        notes: resident.notes,
+      });
+      showToast(`${resident.full_name} eski sakin olarak işaretlendi.`);
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Sakin durumu güncellenemedi.");
+    }
+  };
+
+  const handleDeleteResident = async (resident: Resident) => {
+    const confirmed = window.confirm(
+      `${resident.full_name} kaydını kalıcı olarak silmek istiyor musunuz?`
+    );
+    if (!confirmed) return;
+    try {
+      await deleteResident(resident.id);
+      showToast("Sakin kaydı silindi.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Sakin silinemedi.");
+    }
+  };
+
+  // Dues handlers
+  const handleBulkDuesSubmit = async (input: BulkDuesInput) => {
+    const count = await generateMonthlyDues(apartments, input);
+    showToast(
+      count > 0
+        ? `${count} daire için aidat tahakkuku oluşturuldu.`
+        : "Seçili dönem için tüm dairelerde bu başlık zaten mevcut."
+    );
+    await loadData();
+  };
+
+  const handlePaymentSubmit = async (
+    record: DuesRecordWithApartment,
+    input: DuesPaymentInput
+  ) => {
+    await recordDuesPayment(record, input);
+    showToast("Tahsilat bilgisi kaydedildi.");
+    await loadData();
+  };
+
+  const handleQuickMarkPaid = async (record: DuesRecordWithApartment) => {
+    try {
+      await recordDuesPayment(record, {
+        amount_paid: record.amount_due,
+        payment_method: record.payment_method ?? "havale_eft",
+        notes: record.notes,
+      });
+      showToast(`${record.apartment.block}-${record.apartment.door_number} ödendi işaretlendi.`);
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Ödeme güncellenemedi.");
+    }
+  };
+
+  const handleDeleteDuesRecord = async (record: DuesRecordWithApartment) => {
+    const confirmed = window.confirm(
+      `${record.apartment.block} Blok Daire ${record.apartment.door_number} (${record.title}) kaydını silmek istiyor musunuz?`
+    );
+    if (!confirmed) return;
+    try {
+      await deleteDuesRecord(record.id);
+      showToast("Aidat kaydı silindi.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Kayıt silinemedi.");
+    }
+  };
+
+  const handleResetDemo = async () => {
+    const confirmed = window.confirm("Demo verileri başlangıç durumuna sıfırlansın mı?");
+    if (!confirmed) return;
+    resetDemoStore();
+    showToast("Demo verileri sıfırlandı.");
+    await loadData();
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Üst Başlık */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+              <Building2 className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-slate-900">
+                Apartman Aidat Yönetimi
+              </h1>
+              <p className="text-xs text-slate-500">
+                Daire, sakin (malik/kiracı) ve dönemlik aidat takip paneli
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === "demo" ? (
+              <button
+                type="button"
+                onClick={handleResetDemo}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Demo Veriyi Sıfırla
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => setSetupModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                mode === "supabase"
+                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20 hover:bg-emerald-100"
+                  : "bg-amber-50 text-amber-800 ring-1 ring-amber-600/20 hover:bg-amber-100"
+              }`}
+            >
+              <Database className="h-3.5 w-3.5" />
+              {mode === "supabase" ? "Supabase Bağlı" : "Demo Modu • Supabase Bağla"}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        {/* Bildirimler */}
+        {toast ? (
+          <div className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            {toast}
+          </div>
+        ) : null}
+
+        {errorBanner ? (
+          <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+              <span>{errorBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setErrorBanner(null)}
+              className="text-xs font-semibold text-rose-700 underline"
+            >
+              Kapat
+            </button>
+          </div>
+        ) : null}
+
+        {/* Özet Kartları */}
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Toplam Daire</span>
+              <span className="rounded-lg bg-slate-100 p-1.5 text-slate-600">
+                <Home className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-slate-900">{stats.totalApartments}</div>
+            <div className="mt-1 text-xs text-slate-500">
+              {stats.occupiedCount} dolu • {stats.emptyCount} boş
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Aktif Sakinler</span>
+              <span className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
+                <Users className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-slate-900">
+              {stats.activeResidentCount}
+            </div>
+            <div className="mt-1 text-xs text-slate-500">
+              {stats.malikCount} malik • {stats.kiraciCount} kiracı
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">
+                {TURKISH_MONTHS[periodMonth - 1]} {periodYear} Tahakkuk
+              </span>
+              <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600">
+                <Wallet className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-slate-900">
+              {formatCurrency(stats.totalDue)}
+            </div>
+            <div className="mt-1 text-xs text-emerald-600">
+              Tahsil edilen: {formatCurrency(stats.totalPaid)} (%{stats.collectionPct})
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Bekleyen Alacak</span>
+              <span className="rounded-lg bg-rose-50 p-1.5 text-rose-600">
+                <AlertCircle className="h-4 w-4" />
+              </span>
+            </div>
+            <div className="mt-2 text-2xl font-bold text-rose-600">
+              {formatCurrency(stats.remainingDebt)}
+            </div>
+            <div className="mt-1 text-xs text-slate-500">
+              {duesRecords.filter((d) => d.status !== "odendi").length} dairede açık bakiye
+            </div>
+          </div>
+        </section>
+
+        {/* Sekme Çubuğu */}
+        <div className="flex items-center gap-2 border-b border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveTab("apartments")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+              activeTab === "apartments"
+                ? "border-emerald-600 text-emerald-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Building2 className="h-4 w-4" />
+            Daireler & Sakinler
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+              {apartments.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("dues")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+              activeTab === "dues"
+                ? "border-emerald-600 text-emerald-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Wallet className="h-4 w-4" />
+            Aidat Takibi
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+              {duesRecords.length}
+            </span>
+          </button>
+        </div>
+
+        {/* İçerik */}
+        {loading ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {[1, 2, 3, 4].map((item) => (
+              <div
+                key={item}
+                className="h-52 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+              />
+            ))}
+          </div>
+        ) : activeTab === "apartments" ? (
+          <ApartmentsResidentsView
+            apartments={apartments}
+            onAddApartment={() => {
+              setEditingApartment(null);
+              setApartmentModalOpen(true);
+            }}
+            onEditApartment={(apt) => {
+              setEditingApartment(apt);
+              setApartmentModalOpen(true);
+            }}
+            onDeleteApartment={handleDeleteApartment}
+            onAddResident={(apartmentId) => {
+              setEditingResident(null);
+              setResidentDefaultApartmentId(apartmentId);
+              setResidentModalOpen(true);
+            }}
+            onEditResident={(resident) => {
+              setEditingResident(resident);
+              setResidentDefaultApartmentId(resident.apartment_id);
+              setResidentModalOpen(true);
+            }}
+            onDeactivateResident={handleDeactivateResident}
+            onDeleteResident={handleDeleteResident}
+          />
+        ) : (
+          <DuesTrackingView
+            periodYear={periodYear}
+            periodMonth={periodMonth}
+            onChangePeriod={(yr, mo) => {
+              setPeriodYear(yr);
+              setPeriodMonth(mo);
+            }}
+            records={duesRecords}
+            apartmentCount={apartments.length}
+            onOpenBulkCreate={() => setBulkDuesModalOpen(true)}
+            onOpenPayment={(rec) => setPaymentRecord(rec)}
+            onQuickMarkPaid={handleQuickMarkPaid}
+            onDeleteRecord={handleDeleteDuesRecord}
+          />
+        )}
+      </main>
+
+      {/* Modallar */}
+      <ApartmentModal
+        open={apartmentModalOpen}
+        apartment={editingApartment}
+        onClose={() => setApartmentModalOpen(false)}
+        onSubmit={handleApartmentSubmit}
+      />
+
+      <ResidentModal
+        open={residentModalOpen}
+        apartments={apartments}
+        resident={editingResident}
+        defaultApartmentId={residentDefaultApartmentId}
+        onClose={() => setResidentModalOpen(false)}
+        onSubmit={handleResidentSubmit}
+      />
+
+      <BulkDuesModal
+        open={bulkDuesModalOpen}
+        periodYear={periodYear}
+        periodMonth={periodMonth}
+        apartmentCount={apartments.length}
+        onClose={() => setBulkDuesModalOpen(false)}
+        onSubmit={handleBulkDuesSubmit}
+      />
+
+      <PaymentModal
+        open={Boolean(paymentRecord)}
+        record={paymentRecord}
+        onClose={() => setPaymentRecord(null)}
+        onSubmit={handlePaymentSubmit}
+      />
+
+      <SupabaseSetupModal
+        open={setupModalOpen}
+        mode={mode}
+        onClose={() => setSetupModalOpen(false)}
+      />
+    </div>
+  );
+}
