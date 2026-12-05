@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Building2,
   CheckCircle2,
   Database,
   Home,
+  LogOut,
   RotateCcw,
   Users,
   Wallet,
@@ -25,6 +27,7 @@ import {
   updateResident,
 } from "@/lib/apartman-service";
 import { formatCurrency, TURKISH_MONTHS } from "@/lib/format";
+import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   Apartment,
   ApartmentInput,
@@ -46,11 +49,13 @@ import { SupabaseSetupModal } from "./supabase-setup-modal";
 type ActiveTab = "apartments" | "dues";
 
 export function ApartmanDashboard() {
+  const router = useRouter();
   const [periodYear, setPeriodYear] = useState(2026);
   const [periodMonth, setPeriodMonth] = useState(12);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("apartments");
   const [mode, setMode] = useState<"supabase" | "demo">("demo");
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [apartments, setApartments] = useState<ApartmentWithResidents[]>([]);
   const [duesRecords, setDuesRecords] = useState<DuesRecordWithApartment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -277,6 +282,34 @@ export function ApartmanDashboard() {
     }
   };
 
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !isSupabaseConfigured()) return;
+
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      if (!data.user) {
+        router.replace("/giris");
+        return;
+      }
+      setUserEmail(data.user.email ?? null);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  const handleSignOut = async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    router.replace("/giris");
+    router.refresh();
+  };
+
   const handleResetDemo = async () => {
     const confirmed = window.confirm("Demo verileri başlangıç durumuna sıfırlansın mı?");
     if (!confirmed) return;
@@ -328,6 +361,23 @@ export function ApartmanDashboard() {
               <Database className="h-3.5 w-3.5" />
               {mode === "supabase" ? "Supabase Bağlı" : "Demo Modu • Supabase Bağla"}
             </button>
+
+            {mode === "supabase" && userEmail ? (
+              <div className="flex items-center gap-2">
+                <span className="hidden rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600 sm:inline-flex">
+                  {userEmail}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-rose-50 hover:text-rose-700"
+                  title="Oturumu Kapat"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Çıkış
+                </button>
+              </div>
+            ) : null}
           </div>
         </div>
       </header>

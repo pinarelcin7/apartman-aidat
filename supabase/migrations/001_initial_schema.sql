@@ -89,32 +89,36 @@ before update on public.dues_records
 for each row execute function public.set_updated_at();
 
 -- RLS (Row Level Security)
--- Not: İlk aşamada yönetim paneli kimlik doğrulaması eklenene kadar
--- anonim geliştirme erişimi için açık politika tanımlanmıştır.
--- Production ortamında Supabase Auth ile role göre kısıtlanmalıdır.
+-- Yalnızca Supabase Auth ile giriş yapmış (authenticated) kullanıcılar erişebilir.
 alter table public.apartments enable row level security;
 alter table public.residents enable row level security;
 alter table public.dues_records enable row level security;
 
 drop policy if exists "Allow all access to apartments" on public.apartments;
-create policy "Allow all access to apartments"
+drop policy if exists "Allow authenticated access to apartments" on public.apartments;
+create policy "Allow authenticated access to apartments"
   on public.apartments for all
+  to authenticated
   using (true)
   with check (true);
 
 drop policy if exists "Allow all access to residents" on public.residents;
-create policy "Allow all access to residents"
+drop policy if exists "Allow authenticated access to residents" on public.residents;
+create policy "Allow authenticated access to residents"
   on public.residents for all
+  to authenticated
   using (true)
   with check (true);
 
 drop policy if exists "Allow all access to dues_records" on public.dues_records;
-create policy "Allow all access to dues_records"
+drop policy if exists "Allow authenticated access to dues_records" on public.dues_records;
+create policy "Allow authenticated access to dues_records"
   on public.dues_records for all
+  to authenticated
   using (true)
   with check (true);
 
-grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on table public.apartments to anon, authenticated;
-grant select, insert, update, delete on table public.residents to anon, authenticated;
-grant select, insert, update, delete on table public.dues_records to anon, authenticated;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.apartments to authenticated;
+grant select, insert, update, delete on table public.residents to authenticated;
+grant select, insert, update, delete on table public.dues_records to authenticated;
