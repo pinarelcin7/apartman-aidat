@@ -116,6 +116,7 @@ export interface DashboardPayload {
   cashTransactions: CashTransaction[];
   treasury: TreasurySummary;
   phase1SchemaMissing: boolean;
+  privacySchemaMissing: boolean;
 }
 
 function computeTreasury(
@@ -123,9 +124,12 @@ function computeTreasury(
   allDues: DuesRecord[],
   allCash: CashTransaction[],
   periodYear: number,
-  periodMonth: number
+  periodMonth: number,
+  overrideDuesTotals?: { totalDuesPaidAll: number; periodDuesIncome: number }
 ): TreasurySummary {
-  const totalDuesPaidAll = allDues.reduce((sum, d) => sum + Number(d.amount_paid), 0);
+  const totalDuesPaidAll =
+    overrideDuesTotals?.totalDuesPaidAll ??
+    allDues.reduce((sum, d) => sum + Number(d.amount_paid), 0);
   const totalExtraAll = allCash
     .filter((t) => t.tx_type === "ek_gelir")
     .reduce((sum, t) => sum + Number(t.amount), 0);
@@ -133,9 +137,11 @@ function computeTreasury(
     .filter((t) => t.tx_type === "gider")
     .reduce((sum, t) => sum + Number(t.amount), 0);
 
-  const periodDuesIncome = allDues
-    .filter((d) => d.period_year === periodYear && d.period_month === periodMonth)
-    .reduce((sum, d) => sum + Number(d.amount_paid), 0);
+  const periodDuesIncome =
+    overrideDuesTotals?.periodDuesIncome ??
+    allDues
+      .filter((d) => d.period_year === periodYear && d.period_month === periodMonth)
+      .reduce((sum, d) => sum + Number(d.amount_paid), 0);
 
   const periodExtraIncome = allCash
     .filter(
@@ -221,27 +227,39 @@ export async function fetchDashboardData(
       .sort((a, b) => b.tx_date.localeCompare(a.tx_date));
 
     const settings = normalizeBuildingSettings(store.building_settings);
+    const currentProfile =
+      store.user_profiles.find((p) => p.role === store.demo_active_role) ??
+      store.user_profiles[0] ??
+      null;
+
+    const treasury = computeTreasury(
+      settings.opening_balance,
+      allDues,
+      allCash,
+      periodYear,
+      periodMonth
+    );
+
+    const isResidentMode = store.demo_active_role === "sakin";
+    const visibleApartments = isResidentMode
+      ? apartments.filter((a) => a.id === currentProfile?.apartment_id)
+      : apartments;
+    const visibleDuesRecords = isResidentMode
+      ? duesRecords.filter((d) => d.apartment_id === currentProfile?.apartment_id)
+      : duesRecords;
 
     return {
       mode: "demo",
       currentUserRole: store.demo_active_role,
-      currentProfile:
-        store.user_profiles.find((p) => p.role === store.demo_active_role) ??
-        store.user_profiles[0] ??
-        null,
+      currentProfile,
       profiles: store.user_profiles,
       buildingSettings: settings,
-      apartments,
-      duesRecords,
+      apartments: visibleApartments,
+      duesRecords: visibleDuesRecords,
       cashTransactions,
-      treasury: computeTreasury(
-        settings.opening_balance,
-        allDues,
-        allCash,
-        periodYear,
-        periodMonth
-      ),
+      treasury,
       phase1SchemaMissing: false,
+      privacySchemaMissing: false,
     };
   }
 
@@ -255,8 +273,9 @@ export async function fetchDashboardData(
   if (resResult.error) throw new Error(resResult.error.message);
   if (duesResult.error) throw new Error(duesResult.error.message);
 
-  // Faz 1 tabloları henüz SQL Editor'de çalıştırılmadıysa uygulamanın çökmesini önle
+  // Faz 1 ve Gizlilik (004) tabloları/fonksiyonları henüz SQL Editor'de çalıştırılmadıysa uygulamanın çökmesini önle
   let phase1SchemaMissing = false;
+  let privacySchemaMissing = false;
   let currentProfile: UserProfile | null = null;
   let profiles: UserProfile[] = [];
   let buildingSettings: BuildingSettings = {
@@ -268,6 +287,7 @@ export async function fetchDashboardData(
     updated_at: new Date().toISOString(),
   };
   let allCash: CashTransaction[] = [];
+  let overrideDuesTotals: { totalDuesPaidAll: number; periodDuesIncome: number } | undefined;
 
   const profileRpc = await supabase.rpc("ensure_my_profile");
   if (profileRpc.error) {
@@ -275,10 +295,14 @@ export async function fetchDashboardData(
   } else {
     currentProfile = profileRpc.data as UserProfile;
 
-    const [settingsRes, cashRes, profilesRes] = await Promise.all([
+    const [settingsRes, cashRes, profilesRes, treasuryRpc] = await Promise.all([
       supabase.from("building_settings").select("*").eq("id", 1).maybeSingle(),
       supabase.from("cash_transactions").select("*").order("tx_date", { ascending: false }),
       supabase.from("user_profiles").select("*").order("created_at", { ascending: true }),
+      supabase.rpc("get_building_treasury_totals", {
+        p_year: periodYear,
+        p_month: periodMonth,
+      }),
     ]);
 
     if (settingsRes.data) {
@@ -289,6 +313,14 @@ export async function fetchDashboardData(
     }
     if (profilesRes.data) {
       profiles = profilesRes.data as UserProfile[];
+    }
+    if (treasuryRpc.error) {
+      privacySchemaMissing = true;
+    } else if (Array.isArray(treasuryRpc.data) && treasuryRpc.data[0]) {
+      overrideDuesTotals = {
+        totalDuesPaidAll: Number(treasuryRpc.data[0].total_dues_collected_all) || 0,
+        periodDuesIncome: Number(treasuryRpc.data[0].period_dues_collected) || 0,
+      };
     }
   }
 
@@ -350,9 +382,11 @@ export async function fetchDashboardData(
       allDues,
       allCash,
       periodYear,
-      periodMonth
+      periodMonth,
+      overrideDuesTotals
     ),
     phase1SchemaMissing,
+    privacySchemaMissing,
   };
 }
 

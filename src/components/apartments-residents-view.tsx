@@ -81,54 +81,54 @@ export function ApartmentsResidentsView({
   return (
     <div className="space-y-5">
       {/* Araç Çubuğu */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-3">
-          <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Daire no, blok, sakin adı veya telefon ara..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
-            />
+      {isAdmin ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-3">
+            <div className="relative min-w-[240px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Daire no, blok, sakin adı veya telefon ara..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <select
+              value={blockFilter}
+              onChange={(e) => setBlockFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
+            >
+              <option value="all">Tüm Bloklar</option>
+              {blocks.map((block) => (
+                <option key={block} value={block}>
+                  {block} Blok
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={occupancyFilter}
+              onChange={(e) => setOccupancyFilter(e.target.value as "all" | "occupied" | "empty")}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
+            >
+              <option value="all">Tüm Daireler</option>
+              <option value="occupied">Sadece Dolu</option>
+              <option value="empty">Sadece Boş</option>
+            </select>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50">
+              <input
+                type="checkbox"
+                checked={showInactiveResidents}
+                onChange={(e) => setShowInactiveResidents(e.target.checked)}
+                className="h-3.5 w-3.5 accent-emerald-600"
+              />
+              Eski sakinleri göster
+            </label>
           </div>
 
-          <select
-            value={blockFilter}
-            onChange={(e) => setBlockFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
-          >
-            <option value="all">Tüm Bloklar</option>
-            {blocks.map((block) => (
-              <option key={block} value={block}>
-                {block} Blok
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={occupancyFilter}
-            onChange={(e) => setOccupancyFilter(e.target.value as "all" | "occupied" | "empty")}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-emerald-500"
-          >
-            <option value="all">Tüm Daireler</option>
-            <option value="occupied">Sadece Dolu</option>
-            <option value="empty">Sadece Boş</option>
-          </select>
-
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50">
-            <input
-              type="checkbox"
-              checked={showInactiveResidents}
-              onChange={(e) => setShowInactiveResidents(e.target.checked)}
-              className="h-3.5 w-3.5 accent-emerald-600"
-            />
-            Eski sakinleri göster
-          </label>
-        </div>
-
-        {isAdmin ? (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -148,18 +148,27 @@ export function ApartmentsResidentsView({
               Yeni Daire
             </button>
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-xs text-slate-600 shadow-xs">
+          Gizlilik gereği bu alanda yalnızca sizin hesabınıza atanmış daire ve sakin bilgileri
+          görüntülenir. Diğer sakinlerin kişisel verileri ve borçları gizlidir.
+        </div>
+      )}
 
       {/* Daire Kartları */}
       {filteredApartments.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
           <Building2 className="mx-auto h-10 w-10 text-slate-300" />
           <h3 className="mt-3 text-base font-semibold text-slate-800">
-            Gösterilecek daire bulunamadı
+            {isAdmin
+              ? "Gösterilecek daire bulunamadı"
+              : "Hesabınıza henüz bir daire atanmamış"}
           </h3>
           <p className="mt-1 text-sm text-slate-500">
-            Arama kriterlerinizi temizleyin veya apartmana yeni bir daire ekleyin.
+            {isAdmin
+              ? "Arama kriterlerinizi temizleyin veya apartmana yeni bir daire ekleyin."
+              : "Yöneticinizden Ayarlar & Yetkiler menüsü üzerinden hesabınızı dairenize bağlamasını isteyin."}
           </p>
         </div>
       ) : (

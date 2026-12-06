@@ -103,16 +103,18 @@ export function DuesTrackingView({
             </select>
           </div>
 
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Daire veya muhatap ara..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
-            />
-          </div>
+          {isAdmin ? (
+            <div className="relative min-w-[220px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Daire veya muhatap ara..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white"
+              />
+            </div>
+          ) : null}
 
           <select
             value={statusFilter}
@@ -145,10 +147,13 @@ export function DuesTrackingView({
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
-              {TURKISH_MONTHS[periodMonth - 1]} {periodYear} Tahsilat Durumu
+              {TURKISH_MONTHS[periodMonth - 1]} {periodYear}{" "}
+              {isAdmin ? "Tahsilat Durumu" : "Aidat Durumum"}
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Toplam {records.length} tahakkuk kaydının %{totals.ratio} kadarı tahsil edildi.
+              {isAdmin
+                ? `Toplam ${records.length} tahakkuk kaydının %${totals.ratio} kadarı tahsil edildi.`
+                : "Yalnızca kendi dairenize ait tahakkuk ve ödeme bilgileri gösterilir."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-6 text-sm">
@@ -179,11 +184,16 @@ export function DuesTrackingView({
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
           <Wallet className="mx-auto h-10 w-10 text-slate-300" />
           <h3 className="mt-3 text-base font-semibold text-slate-800">
-            Bu dönem için aidat kaydı yok
+            {!isAdmin && apartmentCount === 0
+              ? "Hesabınıza henüz bir daire atanmamış"
+              : "Bu dönem için aidat kaydı yok"}
           </h3>
           <p className="mt-1 text-sm text-slate-500">
-            &ldquo;Dönem Aidatı Oluştur&rdquo; butonuna tıklayarak tüm dairelere toplu tahakkuk
-            tanımlayabilirsiniz.
+            {isAdmin
+              ? '"Dönem Aidatı Oluştur" butonuna tıklayarak tüm dairelere toplu tahakkuk tanımlayabilirsiniz.'
+              : apartmentCount === 0
+                ? "Yöneticiniz dairenizi hesabınıza tanımladığında kendi aidatlarınızı burada görebileceksiniz."
+                : "Seçili dönem için dairenize ait henüz oluşturulmuş bir aidat kaydı bulunmuyor."}
           </p>
         </div>
       ) : (

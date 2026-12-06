@@ -102,6 +102,7 @@ export function ApartmanDashboard() {
   const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([]);
   const [treasury, setTreasury] = useState<TreasurySummary>(DEFAULT_TREASURY);
   const [phase1SchemaMissing, setPhase1SchemaMissing] = useState(false);
+  const [privacySchemaMissing, setPrivacySchemaMissing] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -147,6 +148,7 @@ export function ApartmanDashboard() {
       setCashTransactions(payload.cashTransactions);
       setTreasury(payload.treasury);
       setPhase1SchemaMissing(payload.phase1SchemaMissing);
+      setPrivacySchemaMissing(payload.privacySchemaMissing);
     } catch (err) {
       setErrorBanner(
         err instanceof Error
@@ -173,6 +175,7 @@ export function ApartmanDashboard() {
         setCashTransactions(payload.cashTransactions);
         setTreasury(payload.treasury);
         setPhase1SchemaMissing(payload.phase1SchemaMissing);
+        setPrivacySchemaMissing(payload.privacySchemaMissing);
         setErrorBanner(null);
       })
       .catch((err) => {
@@ -552,6 +555,20 @@ export function ApartmanDashboard() {
           </div>
         ) : null}
 
+        {!phase1SchemaMissing && privacySchemaMissing && isAdmin ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <strong>Sakin gizliliği kuralı henüz aktif değil:</strong> Sakinlerin birbirlerinin
+              daire/aidat borçlarını görmemesi için{" "}
+              <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
+                supabase/migrations/004_private_resident_dues_rls.sql
+              </code>{" "}
+              dosyasını Supabase SQL Editor&apos;de çalıştırın.
+            </div>
+          </div>
+        ) : null}
+
         {errorBanner ? (
           <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             <div className="flex items-center gap-2">
@@ -569,67 +586,137 @@ export function ApartmanDashboard() {
         ) : null}
 
         {/* Özet Kartları */}
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Toplam Daire</span>
-              <span className="rounded-lg bg-slate-100 p-1.5 text-slate-600">
-                <Home className="h-4 w-4" />
-              </span>
+        {isAdmin ? (
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">Toplam Daire</span>
+                <span className="rounded-lg bg-slate-100 p-1.5 text-slate-600">
+                  <Home className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900">{stats.totalApartments}</div>
+              <div className="mt-1 text-xs text-slate-500">
+                {stats.occupiedCount} dolu • {stats.emptyCount} boş
+              </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">{stats.totalApartments}</div>
-            <div className="mt-1 text-xs text-slate-500">
-              {stats.occupiedCount} dolu • {stats.emptyCount} boş
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Aktif Sakinler</span>
-              <span className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
-                <Users className="h-4 w-4" />
-              </span>
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">Aktif Sakinler</span>
+                <span className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
+                  <Users className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900">
+                {stats.activeResidentCount}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {stats.malikCount} malik • {stats.kiraciCount} kiracı
+              </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">
-              {stats.activeResidentCount}
-            </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {stats.malikCount} malik • {stats.kiraciCount} kiracı
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">
-                {TURKISH_MONTHS[periodMonth - 1]} {periodYear} Tahakkuk
-              </span>
-              <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600">
-                <Wallet className="h-4 w-4" />
-              </span>
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">
+                  {TURKISH_MONTHS[periodMonth - 1]} {periodYear} Tahakkuk
+                </span>
+                <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600">
+                  <Wallet className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900">
+                {formatCurrency(stats.totalDue)}
+              </div>
+              <div className="mt-1 text-xs text-emerald-600">
+                Tahsil edilen: {formatCurrency(stats.totalPaid)} (%{stats.collectionPct})
+              </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">
-              {formatCurrency(stats.totalDue)}
-            </div>
-            <div className="mt-1 text-xs text-emerald-600">
-              Tahsil edilen: {formatCurrency(stats.totalPaid)} (%{stats.collectionPct})
-            </div>
-          </div>
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Güncel Kasa Bakiyesi</span>
-              <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700">
-                <Landmark className="h-4 w-4" />
-              </span>
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">Güncel Kasa Bakiyesi</span>
+                <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700">
+                  <Landmark className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900">
+                {formatCurrency(treasury.cumulativeBalance)}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {TURKISH_MONTHS[periodMonth - 1]} harcama: {formatCurrency(treasury.periodTotalExpense)}
+              </div>
             </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900">
-              {formatCurrency(treasury.cumulativeBalance)}
+          </section>
+        ) : (
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">Dairem</span>
+                <span className="rounded-lg bg-slate-100 p-1.5 text-slate-600">
+                  <Home className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900">
+                {apartments[0]
+                  ? `${apartments[0].block} Blok • No ${apartments[0].door_number}`
+                  : "Atanmadı"}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {apartments[0]
+                  ? `${apartments[0].floor}. Kat • ${apartments[0].apartment_type}`
+                  : "Yönetici ataması bekleniyor"}
+              </div>
             </div>
-            <div className="mt-1 text-xs text-slate-500">
-              {TURKISH_MONTHS[periodMonth - 1]} harcama: {formatCurrency(treasury.periodTotalExpense)}
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">
+                  {TURKISH_MONTHS[periodMonth - 1]} {periodYear} Aidatım
+                </span>
+                <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600">
+                  <Wallet className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900">
+                {formatCurrency(stats.totalDue)}
+              </div>
+              <div className="mt-1 text-xs text-emerald-600">
+                Ödenen: {formatCurrency(stats.totalPaid)}
+              </div>
             </div>
-          </div>
-        </section>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">Kalan Borcum</span>
+                <span className="rounded-lg bg-rose-50 p-1.5 text-rose-600">
+                  <AlertCircle className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-rose-600">
+                {formatCurrency(Math.max(0, stats.totalDue - stats.totalPaid))}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                Yalnızca kendi dairenize ait bakiye
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-slate-500">Ortak Apartman Kasası</span>
+                <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700">
+                  <Landmark className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900">
+                {formatCurrency(treasury.cumulativeBalance)}
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                {TURKISH_MONTHS[periodMonth - 1]} harcama: {formatCurrency(treasury.periodTotalExpense)}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Sekme Çubuğu */}
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
@@ -643,7 +730,7 @@ export function ApartmanDashboard() {
             }`}
           >
             <Building2 className="h-4 w-4" />
-            Daireler & Sakinler
+            {isAdmin ? "Daireler & Sakinler" : "Dairem & Bilgilerim"}
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
               {apartments.length}
             </span>
@@ -659,7 +746,7 @@ export function ApartmanDashboard() {
             }`}
           >
             <Wallet className="h-4 w-4" />
-            Aidat Takibi
+            {isAdmin ? "Aidat Takibi" : "Aidatlarım"}
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
               {duesRecords.length}
             </span>
