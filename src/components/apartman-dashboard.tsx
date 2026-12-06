@@ -7,6 +7,7 @@ import {
   Building2,
   CheckCircle2,
   Database,
+  Hammer,
   Home,
   Landmark,
   LogOut,
@@ -17,17 +18,24 @@ import {
   Wallet,
 } from "lucide-react";
 import {
+  castRenovationVote,
+  completeRenovationProject,
   createApartment,
   createCashTransaction,
+  createRenovationProject,
+  createRenovationQuote,
   createResident,
   deleteApartment,
   deleteCashTransaction,
   deleteDuesRecord,
+  deleteRenovationProject,
+  deleteRenovationQuote,
   deleteResident,
   fetchDashboardData,
   generateMonthlyDues,
   recordDuesPayment,
   resetDemoStore,
+  selectWinningQuote,
   setDemoActiveRole,
   type TreasurySummary,
   updateApartment,
@@ -49,6 +57,11 @@ import type {
   CashTransactionInput,
   DuesPaymentInput,
   DuesRecordWithApartment,
+  RegionalBenchmark,
+  RenovationProjectInput,
+  RenovationProjectWithDetails,
+  RenovationQuote,
+  RenovationQuoteInput,
   Resident,
   ResidentInput,
   UserProfile,
@@ -59,12 +72,18 @@ import { BulkDuesModal } from "./bulk-dues-modal";
 import { CashTransactionModal } from "./cash-transaction-modal";
 import { DuesTrackingView } from "./dues-tracking-view";
 import { PaymentModal } from "./payment-modal";
+import {
+  CompleteRenovationModal,
+  RenovationProjectModal,
+  RenovationQuoteModal,
+} from "./renovation-modals";
+import { RenovationsView } from "./renovations-view";
 import { ResidentModal } from "./resident-modal";
 import { SettingsRolesModal } from "./settings-roles-modal";
 import { SupabaseSetupModal } from "./supabase-setup-modal";
 import { TreasuryView } from "./treasury-view";
 
-type ActiveTab = "apartments" | "dues" | "treasury";
+type ActiveTab = "apartments" | "dues" | "treasury" | "renovations";
 
 const DEFAULT_SETTINGS: BuildingSettings = {
   id: 1,
@@ -101,8 +120,11 @@ export function ApartmanDashboard() {
   const [duesRecords, setDuesRecords] = useState<DuesRecordWithApartment[]>([]);
   const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([]);
   const [treasury, setTreasury] = useState<TreasurySummary>(DEFAULT_TREASURY);
+  const [renovationProjects, setRenovationProjects] = useState<RenovationProjectWithDetails[]>([]);
+  const [regionalBenchmarks, setRegionalBenchmarks] = useState<RegionalBenchmark[]>([]);
   const [phase1SchemaMissing, setPhase1SchemaMissing] = useState(false);
   const [privacySchemaMissing, setPrivacySchemaMissing] = useState(false);
+  const [phase2SchemaMissing, setPhase2SchemaMissing] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -121,6 +143,11 @@ export function ApartmanDashboard() {
   const [bulkDuesModalOpen, setBulkDuesModalOpen] = useState(false);
   const [paymentRecord, setPaymentRecord] = useState<DuesRecordWithApartment | null>(null);
   const [cashModalOpen, setCashModalOpen] = useState(false);
+  const [renoProjectModalOpen, setRenoProjectModalOpen] = useState(false);
+  const [quoteProject, setQuoteProject] = useState<RenovationProjectWithDetails | null>(null);
+  const [completingProject, setCompletingProject] = useState<RenovationProjectWithDetails | null>(
+    null
+  );
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [setupModalOpen, setSetupModalOpen] = useState(false);
 
@@ -147,8 +174,11 @@ export function ApartmanDashboard() {
       setDuesRecords(payload.duesRecords);
       setCashTransactions(payload.cashTransactions);
       setTreasury(payload.treasury);
+      setRenovationProjects(payload.renovationProjects);
+      setRegionalBenchmarks(payload.regionalBenchmarks);
       setPhase1SchemaMissing(payload.phase1SchemaMissing);
       setPrivacySchemaMissing(payload.privacySchemaMissing);
+      setPhase2SchemaMissing(payload.phase2SchemaMissing);
     } catch (err) {
       setErrorBanner(
         err instanceof Error
@@ -174,8 +204,11 @@ export function ApartmanDashboard() {
         setDuesRecords(payload.duesRecords);
         setCashTransactions(payload.cashTransactions);
         setTreasury(payload.treasury);
+        setRenovationProjects(payload.renovationProjects);
+        setRegionalBenchmarks(payload.regionalBenchmarks);
         setPhase1SchemaMissing(payload.phase1SchemaMissing);
         setPrivacySchemaMissing(payload.privacySchemaMissing);
+        setPhase2SchemaMissing(payload.phase2SchemaMissing);
         setErrorBanner(null);
       })
       .catch((err) => {
@@ -399,6 +432,81 @@ export function ApartmanDashboard() {
     await loadData();
   };
 
+  // Phase 2: Renovation handlers
+  const handleCreateRenovationProject = async (input: RenovationProjectInput) => {
+    await createRenovationProject(input);
+    showToast("Tadilat projesi oluşturuldu.");
+    await loadData();
+  };
+
+  const handleCreateRenovationQuote = async (input: RenovationQuoteInput) => {
+    await createRenovationQuote(input);
+    showToast("Usta teklifi eklendi.");
+    await loadData();
+  };
+
+  const handleVoteQuote = async (projectId: string, quoteId: string) => {
+    await castRenovationVote(projectId, quoteId);
+    showToast("Tercihiniz kaydedildi.");
+    await loadData();
+  };
+
+  const handleSelectWinningQuote = async (projectId: string, quoteId: string) => {
+    const confirmed = window.confirm("Bu teklifi kazanan usta olarak onaylamak istiyor musunuz?");
+    if (!confirmed) return;
+    try {
+      await selectWinningQuote(projectId, quoteId);
+      showToast("Teklif onaylandı.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Teklif onaylanamadı.");
+    }
+  };
+
+  const handleCompleteRenovation = async (
+    project: RenovationProjectWithDetails,
+    finalCost: number,
+    shareAnonymously: boolean
+  ) => {
+    await completeRenovationProject(
+      project,
+      finalCost,
+      shareAnonymously,
+      buildingSettings,
+      apartments.length || 10
+    );
+    showToast(
+      shareAnonymously
+        ? "Tadilat tamamlandı ve anonim kıyaslama havuzuna eklendi."
+        : "Tadilat tamamlandı işaretlendi."
+    );
+    await loadData();
+  };
+
+  const handleDeleteRenovationProject = async (project: RenovationProjectWithDetails) => {
+    const confirmed = window.confirm(`"${project.title}" projesi silinsin mi?`);
+    if (!confirmed) return;
+    try {
+      await deleteRenovationProject(project.id);
+      showToast("Tadilat projesi silindi.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Proje silinemedi.");
+    }
+  };
+
+  const handleDeleteRenovationQuote = async (quote: RenovationQuote) => {
+    const confirmed = window.confirm(`${quote.vendor_name} teklifi silinsin mi?`);
+    if (!confirmed) return;
+    try {
+      await deleteRenovationQuote(quote);
+      showToast("Teklif silindi.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Teklif silinemedi.");
+    }
+  };
+
   const handleSwitchDemoRole = async (role: AppUserRole) => {
     setDemoActiveRole(role);
     showToast(`Demo görünümü "${getAppRoleLabel(role)}" olarak değiştirildi.`);
@@ -563,6 +671,20 @@ export function ApartmanDashboard() {
               daire/aidat borçlarını görmemesi için{" "}
               <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
                 supabase/migrations/004_private_resident_dues_rls.sql
+              </code>{" "}
+              dosyasını Supabase SQL Editor&apos;de çalıştırın.
+            </div>
+          </div>
+        ) : null}
+
+        {!phase1SchemaMissing && phase2SchemaMissing ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <strong>Faz 2 tadilat tabloları henüz oluşturulmamış:</strong> Usta teklifleri,
+              sakin oylaması ve civar harcama kıyaslaması için{" "}
+              <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
+                supabase/migrations/005_renovations_voting_benchmarks.sql
               </code>{" "}
               dosyasını Supabase SQL Editor&apos;de çalıştırın.
             </div>
@@ -767,6 +889,22 @@ export function ApartmanDashboard() {
               {cashTransactions.length}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("renovations")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+              activeTab === "renovations"
+                ? "border-emerald-600 text-emerald-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Hammer className="h-4 w-4" />
+            Tadilatlar & Teklifler
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+              {renovationProjects.length}
+            </span>
+          </button>
         </div>
 
         {/* İçerik */}
@@ -821,7 +959,7 @@ export function ApartmanDashboard() {
             onQuickMarkPaid={handleQuickMarkPaid}
             onDeleteRecord={handleDeleteDuesRecord}
           />
-        ) : (
+        ) : activeTab === "treasury" ? (
           <TreasuryView
             periodYear={periodYear}
             periodMonth={periodMonth}
@@ -834,6 +972,21 @@ export function ApartmanDashboard() {
             isAdmin={isAdmin}
             onOpenAddTransaction={() => setCashModalOpen(true)}
             onDeleteTransaction={handleDeleteCashTransaction}
+            onNotifyError={(msg) => setErrorBanner(msg)}
+          />
+        ) : (
+          <RenovationsView
+            projects={renovationProjects}
+            benchmarks={regionalBenchmarks}
+            settings={buildingSettings}
+            isAdmin={isAdmin}
+            onOpenNewProject={() => setRenoProjectModalOpen(true)}
+            onOpenAddQuote={(proj) => setQuoteProject(proj)}
+            onVoteQuote={handleVoteQuote}
+            onSelectWinner={handleSelectWinningQuote}
+            onOpenCompleteProject={(proj) => setCompletingProject(proj)}
+            onDeleteProject={handleDeleteRenovationProject}
+            onDeleteQuote={handleDeleteRenovationQuote}
             onNotifyError={(msg) => setErrorBanner(msg)}
           />
         )}
@@ -878,6 +1031,28 @@ export function ApartmanDashboard() {
         periodMonth={periodMonth}
         onClose={() => setCashModalOpen(false)}
         onSubmit={handleCreateCashTransaction}
+      />
+
+      <RenovationProjectModal
+        open={renoProjectModalOpen}
+        onClose={() => setRenoProjectModalOpen(false)}
+        onSubmit={handleCreateRenovationProject}
+      />
+
+      <RenovationQuoteModal
+        open={Boolean(quoteProject)}
+        project={quoteProject}
+        onClose={() => setQuoteProject(null)}
+        onSubmit={handleCreateRenovationQuote}
+      />
+
+      <CompleteRenovationModal
+        open={Boolean(completingProject)}
+        project={completingProject}
+        settings={buildingSettings}
+        apartmentCount={apartments.length || 10}
+        onClose={() => setCompletingProject(null)}
+        onSubmit={handleCompleteRenovation}
       />
 
       <SettingsRolesModal

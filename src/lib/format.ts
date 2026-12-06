@@ -3,6 +3,8 @@ import type {
   CashCategory,
   DuesStatus,
   PaymentMethod,
+  RenovationCategory,
+  RenovationStatus,
   ResidentRole,
 } from "@/types/database";
 
@@ -30,6 +32,49 @@ export const CASH_CATEGORIES: { value: CashCategory; label: string; type: "gider
   { value: "yonetim_diger", label: "Yönetim & Diğer", type: "gider" },
   { value: "ek_gelir", label: "Ek Gelir (Kira / Depozito / İade)", type: "ek_gelir" },
 ];
+
+export const RENOVATION_CATEGORIES: { value: RenovationCategory; label: string }[] = [
+  { value: "cati_izolasyon", label: "Çatı & Su İzolasyonu" },
+  { value: "dis_cephe", label: "Dış Cephe & Mantolama" },
+  { value: "asansor", label: "Asansör Revizyonu" },
+  { value: "tesisat_kazan", label: "Ana Tesisat & Kazan / Hidrofor" },
+  { value: "ic_boya_merdiven", label: "Merdiven & İç Alan Boya" },
+  { value: "bahce_cevre", label: "Bahçe & Çevre Düzenleme" },
+  { value: "diger", label: "Diğer Büyük Tadilat" },
+];
+
+export function getRenovationCategoryLabel(category: RenovationCategory): string {
+  return RENOVATION_CATEGORIES.find((c) => c.value === category)?.label ?? category;
+}
+
+export function getRenovationStatusMeta(status: RenovationStatus): {
+  label: string;
+  badgeClass: string;
+} {
+  switch (status) {
+    case "oylamada":
+      return {
+        label: "Sakin Oylamasında",
+        badgeClass: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/20",
+      };
+    case "onaylandi":
+      return {
+        label: "Teklif Onaylandı",
+        badgeClass: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20",
+      };
+    case "tamamlandi":
+      return {
+        label: "Tamamlandı",
+        badgeClass: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20",
+      };
+    case "iptal":
+    default:
+      return {
+        label: "İptal",
+        badgeClass: "bg-slate-100 text-slate-600 ring-1 ring-slate-500/20",
+      };
+  }
+}
 
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat("tr-TR", {

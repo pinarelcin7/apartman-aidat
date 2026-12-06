@@ -17,6 +17,17 @@ export type CashCategory =
   | "yonetim_diger"
   | "ek_gelir";
 
+export type RenovationCategory =
+  | "cati_izolasyon"
+  | "dis_cephe"
+  | "asansor"
+  | "tesisat_kazan"
+  | "ic_boya_merdiven"
+  | "bahce_cevre"
+  | "diger";
+
+export type RenovationStatus = "oylamada" | "onaylandi" | "tamamlandi" | "iptal";
+
 export interface Apartment {
   id: string;
   block: string;
@@ -170,4 +181,86 @@ export interface BuildingSettingsInput {
   city: string;
   district: string;
   opening_balance: number;
+}
+
+export interface RenovationProject {
+  id: string;
+  title: string;
+  category: RenovationCategory;
+  description: string | null;
+  status: RenovationStatus;
+  voting_deadline: string | null;
+  selected_quote_id: string | null;
+  final_cost: number | null;
+  shared_to_benchmark: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RenovationQuote {
+  id: string;
+  project_id: string;
+  vendor_name: string;
+  vendor_phone: string | null;
+  amount: number;
+  duration_days: number | null;
+  warranty_months: number | null;
+  scope_summary: string | null;
+  attachment_path: string | null;
+  attachment_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RenovationVote {
+  id: string;
+  project_id: string;
+  quote_id: string;
+  user_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RenovationQuoteWithVotes extends RenovationQuote {
+  voteCount: number;
+  isUserVote: boolean;
+}
+
+export interface RenovationProjectWithDetails extends RenovationProject {
+  quotes: RenovationQuoteWithVotes[];
+  totalVotes: number;
+  userVotedQuoteId: string | null;
+}
+
+export interface RegionalBenchmark {
+  id: string;
+  city: string;
+  district: string;
+  category: RenovationCategory;
+  work_title: string;
+  apartment_count: number;
+  total_cost: number;
+  completed_year: number;
+  source_label: string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface RenovationProjectInput {
+  title: string;
+  category: RenovationCategory;
+  description: string | null;
+  voting_deadline: string | null;
+}
+
+export interface RenovationQuoteInput {
+  project_id: string;
+  vendor_name: string;
+  vendor_phone: string | null;
+  amount: number;
+  duration_days: number | null;
+  warranty_months: number | null;
+  scope_summary: string | null;
+  attachment_file?: File | null;
 }

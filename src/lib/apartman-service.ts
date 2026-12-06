@@ -14,6 +14,14 @@ import type {
   DuesPaymentInput,
   DuesRecord,
   DuesRecordWithApartment,
+  RegionalBenchmark,
+  RenovationProject,
+  RenovationProjectInput,
+  RenovationProjectWithDetails,
+  RenovationQuote,
+  RenovationQuoteInput,
+  RenovationQuoteWithVotes,
+  RenovationVote,
   Resident,
   ResidentInput,
   UserProfile,
@@ -115,8 +123,63 @@ export interface DashboardPayload {
   duesRecords: DuesRecordWithApartment[];
   cashTransactions: CashTransaction[];
   treasury: TreasurySummary;
+  renovationProjects: RenovationProjectWithDetails[];
+  regionalBenchmarks: RegionalBenchmark[];
   phase1SchemaMissing: boolean;
   privacySchemaMissing: boolean;
+  phase2SchemaMissing: boolean;
+}
+
+function buildRenovationProjects(
+  projects: RenovationProject[],
+  quotes: RenovationQuote[],
+  votes: RenovationVote[],
+  currentUserId: string | null
+): RenovationProjectWithDetails[] {
+  const quotesByProject = new Map<string, RenovationQuote[]>();
+  for (const q of quotes) {
+    const normalized: RenovationQuote = {
+      ...q,
+      amount: Number(q.amount),
+      duration_days: q.duration_days !== null ? Number(q.duration_days) : null,
+      warranty_months: q.warranty_months !== null ? Number(q.warranty_months) : null,
+    };
+    const list = quotesByProject.get(q.project_id) ?? [];
+    list.push(normalized);
+    quotesByProject.set(q.project_id, list);
+  }
+
+  return projects.map((proj) => {
+    const projVotes = votes.filter((v) => v.project_id === proj.id);
+    const userVote = currentUserId
+      ? projVotes.find((v) => v.user_id === currentUserId)
+      : undefined;
+
+    const projQuotes: RenovationQuoteWithVotes[] = (quotesByProject.get(proj.id) ?? [])
+      .map((q) => ({
+        ...q,
+        voteCount: projVotes.filter((v) => v.quote_id === q.id).length,
+        isUserVote: userVote?.quote_id === q.id,
+      }))
+      .sort((a, b) => b.voteCount - a.voteCount || a.amount - b.amount);
+
+    return {
+      ...proj,
+      final_cost: proj.final_cost !== null ? Number(proj.final_cost) : null,
+      quotes: projQuotes,
+      totalVotes: projVotes.length,
+      userVotedQuoteId: userVote?.quote_id ?? null,
+    };
+  });
+}
+
+function normalizeBenchmark(row: RegionalBenchmark): RegionalBenchmark {
+  return {
+    ...row,
+    apartment_count: Number(row.apartment_count),
+    total_cost: Number(row.total_cost),
+    completed_year: Number(row.completed_year),
+  };
 }
 
 function computeTreasury(
@@ -248,6 +311,14 @@ export async function fetchDashboardData(
       ? duesRecords.filter((d) => d.apartment_id === currentProfile?.apartment_id)
       : duesRecords;
 
+    const renovationProjects = buildRenovationProjects(
+      store.renovation_projects,
+      store.renovation_quotes,
+      store.renovation_votes,
+      currentProfile?.user_id ?? null
+    );
+    const regionalBenchmarks = store.regional_benchmarks.map(normalizeBenchmark);
+
     return {
       mode: "demo",
       currentUserRole: store.demo_active_role,
@@ -258,8 +329,11 @@ export async function fetchDashboardData(
       duesRecords: visibleDuesRecords,
       cashTransactions,
       treasury,
+      renovationProjects,
+      regionalBenchmarks,
       phase1SchemaMissing: false,
       privacySchemaMissing: false,
+      phase2SchemaMissing: false,
     };
   }
 
@@ -276,6 +350,7 @@ export async function fetchDashboardData(
   // Faz 1 ve Gizlilik (004) tabloları/fonksiyonları henüz SQL Editor'de çalıştırılmadıysa uygulamanın çökmesini önle
   let phase1SchemaMissing = false;
   let privacySchemaMissing = false;
+  let phase2SchemaMissing = false;
   let currentProfile: UserProfile | null = null;
   let profiles: UserProfile[] = [];
   let buildingSettings: BuildingSettings = {
@@ -288,6 +363,8 @@ export async function fetchDashboardData(
   };
   let allCash: CashTransaction[] = [];
   let overrideDuesTotals: { totalDuesPaidAll: number; periodDuesIncome: number } | undefined;
+  let renovationProjects: RenovationProjectWithDetails[] = [];
+  let regionalBenchmarks: RegionalBenchmark[] = [];
 
   const profileRpc = await supabase.rpc("ensure_my_profile");
   if (profileRpc.error) {
@@ -295,7 +372,16 @@ export async function fetchDashboardData(
   } else {
     currentProfile = profileRpc.data as UserProfile;
 
-    const [settingsRes, cashRes, profilesRes, treasuryRpc] = await Promise.all([
+    const [
+      settingsRes,
+      cashRes,
+      profilesRes,
+      treasuryRpc,
+      renoProjRes,
+      renoQuotesRes,
+      renoVotesRes,
+      benchmarksRes,
+    ] = await Promise.all([
       supabase.from("building_settings").select("*").eq("id", 1).maybeSingle(),
       supabase.from("cash_transactions").select("*").order("tx_date", { ascending: false }),
       supabase.from("user_profiles").select("*").order("created_at", { ascending: true }),
@@ -303,6 +389,16 @@ export async function fetchDashboardData(
         p_year: periodYear,
         p_month: periodMonth,
       }),
+      supabase
+        .from("renovation_projects")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase.from("renovation_quotes").select("*").order("amount", { ascending: true }),
+      supabase.from("renovation_votes").select("*"),
+      supabase
+        .from("regional_renovation_benchmarks")
+        .select("*")
+        .order("completed_year", { ascending: false }),
     ]);
 
     if (settingsRes.data) {
@@ -321,6 +417,20 @@ export async function fetchDashboardData(
         totalDuesPaidAll: Number(treasuryRpc.data[0].total_dues_collected_all) || 0,
         periodDuesIncome: Number(treasuryRpc.data[0].period_dues_collected) || 0,
       };
+    }
+
+    if (renoProjRes.error || renoQuotesRes.error || renoVotesRes.error || benchmarksRes.error) {
+      phase2SchemaMissing = true;
+    } else {
+      renovationProjects = buildRenovationProjects(
+        (renoProjRes.data ?? []) as RenovationProject[],
+        (renoQuotesRes.data ?? []) as RenovationQuote[],
+        (renoVotesRes.data ?? []) as RenovationVote[],
+        currentProfile?.user_id ?? null
+      );
+      regionalBenchmarks = ((benchmarksRes.data ?? []) as RegionalBenchmark[]).map(
+        normalizeBenchmark
+      );
     }
   }
 
@@ -385,8 +495,11 @@ export async function fetchDashboardData(
       periodMonth,
       overrideDuesTotals
     ),
+    renovationProjects,
+    regionalBenchmarks,
     phase1SchemaMissing,
     privacySchemaMissing,
+    phase2SchemaMissing,
   };
 }
 
@@ -961,6 +1074,306 @@ export function setDemoActiveRole(role: AppUserRole): void {
   const store = readDemoStore();
   store.demo_active_role = role;
   writeDemoStore(store);
+}
+
+export async function createRenovationProject(
+  input: RenovationProjectInput
+): Promise<RenovationProject> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    const now = new Date().toISOString();
+    const created: RenovationProject = {
+      id: `reno-${crypto.randomUUID()}`,
+      title: input.title.trim(),
+      category: input.category,
+      description: input.description?.trim() || null,
+      status: "oylamada",
+      voting_deadline: input.voting_deadline || null,
+      selected_quote_id: null,
+      final_cost: null,
+      shared_to_benchmark: false,
+      created_by: "demo-admin-1",
+      created_at: now,
+      updated_at: now,
+    };
+    store.renovation_projects.unshift(created);
+    writeDemoStore(store);
+    return created;
+  }
+
+  const { data: authData } = await supabase.auth.getUser();
+  const { data, error } = await supabase
+    .from("renovation_projects")
+    .insert({
+      title: input.title.trim(),
+      category: input.category,
+      description: input.description?.trim() || null,
+      status: "oylamada",
+      voting_deadline: input.voting_deadline || null,
+      created_by: authData.user?.id ?? null,
+    })
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data as RenovationProject;
+}
+
+export async function deleteRenovationProject(projectId: string): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    store.renovation_projects = store.renovation_projects.filter((p) => p.id !== projectId);
+    store.renovation_quotes = store.renovation_quotes.filter((q) => q.project_id !== projectId);
+    store.renovation_votes = store.renovation_votes.filter((v) => v.project_id !== projectId);
+    writeDemoStore(store);
+    return;
+  }
+
+  const { error } = await supabase.from("renovation_projects").delete().eq("id", projectId);
+  if (error) throw new Error(error.message);
+}
+
+export async function createRenovationQuote(
+  input: RenovationQuoteInput
+): Promise<RenovationQuote> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    const now = new Date().toISOString();
+    let attachmentPath: string | null = null;
+    let attachmentName: string | null = null;
+    if (input.attachment_file) {
+      attachmentName = input.attachment_file.name;
+      attachmentPath = await fileToDataUrl(input.attachment_file);
+    }
+
+    const created: RenovationQuote = {
+      id: `quote-${crypto.randomUUID()}`,
+      project_id: input.project_id,
+      vendor_name: input.vendor_name.trim(),
+      vendor_phone: input.vendor_phone?.trim() || null,
+      amount: input.amount,
+      duration_days: input.duration_days,
+      warranty_months: input.warranty_months,
+      scope_summary: input.scope_summary?.trim() || null,
+      attachment_path: attachmentPath,
+      attachment_name: attachmentName,
+      created_at: now,
+      updated_at: now,
+    };
+    store.renovation_quotes.push(created);
+    writeDemoStore(store);
+    return created;
+  }
+
+  let attachmentPath: string | null = null;
+  let attachmentName: string | null = null;
+
+  if (input.attachment_file) {
+    attachmentName = input.attachment_file.name;
+    const safeName = sanitizeFileName(input.attachment_file.name);
+    const objectPath = `quotes/${input.project_id}/${crypto.randomUUID()}-${safeName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("invoices")
+      .upload(objectPath, input.attachment_file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+    if (uploadError) throw new Error(`Teklif belgesi yüklenemedi: ${uploadError.message}`);
+    attachmentPath = objectPath;
+  }
+
+  const { data, error } = await supabase
+    .from("renovation_quotes")
+    .insert({
+      project_id: input.project_id,
+      vendor_name: input.vendor_name.trim(),
+      vendor_phone: input.vendor_phone?.trim() || null,
+      amount: input.amount,
+      duration_days: input.duration_days,
+      warranty_months: input.warranty_months,
+      scope_summary: input.scope_summary?.trim() || null,
+      attachment_path: attachmentPath,
+      attachment_name: attachmentName,
+    })
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data as RenovationQuote;
+}
+
+export async function deleteRenovationQuote(quote: RenovationQuote): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    store.renovation_quotes = store.renovation_quotes.filter((q) => q.id !== quote.id);
+    store.renovation_votes = store.renovation_votes.filter((v) => v.quote_id !== quote.id);
+    writeDemoStore(store);
+    return;
+  }
+
+  if (quote.attachment_path) {
+    await supabase.storage.from("invoices").remove([quote.attachment_path]);
+  }
+  const { error } = await supabase.from("renovation_quotes").delete().eq("id", quote.id);
+  if (error) throw new Error(error.message);
+}
+
+export async function getQuoteAttachmentUrl(quote: RenovationQuote): Promise<string | null> {
+  if (!quote.attachment_path) return null;
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    return quote.attachment_path;
+  }
+  const { data, error } = await supabase.storage
+    .from("invoices")
+    .createSignedUrl(quote.attachment_path, 300);
+  if (error) throw new Error(`Teklif belgesi açılamadı: ${error.message}`);
+  return data.signedUrl;
+}
+
+export async function castRenovationVote(projectId: string, quoteId: string): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    const activeProfile =
+      store.user_profiles.find((p) => p.role === store.demo_active_role) ??
+      store.user_profiles[0];
+    const uid = activeProfile?.user_id ?? "demo-user";
+    const now = new Date().toISOString();
+    const existingIdx = store.renovation_votes.findIndex(
+      (v) => v.project_id === projectId && v.user_id === uid
+    );
+    if (existingIdx !== -1) {
+      store.renovation_votes[existingIdx] = {
+        ...store.renovation_votes[existingIdx],
+        quote_id: quoteId,
+        updated_at: now,
+      };
+    } else {
+      store.renovation_votes.push({
+        id: `vote-${crypto.randomUUID()}`,
+        project_id: projectId,
+        quote_id: quoteId,
+        user_id: uid,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+    writeDemoStore(store);
+    return;
+  }
+
+  const { data: authData } = await supabase.auth.getUser();
+  const uid = authData.user?.id;
+  if (!uid) throw new Error("Oy vermek için giriş yapmalısınız.");
+
+  const { error } = await supabase.from("renovation_votes").upsert(
+    {
+      project_id: projectId,
+      quote_id: quoteId,
+      user_id: uid,
+    },
+    { onConflict: "project_id,user_id" }
+  );
+
+  if (error) throw new Error(error.message);
+}
+
+export async function selectWinningQuote(projectId: string, quoteId: string): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    store.renovation_projects = store.renovation_projects.map((p) =>
+      p.id === projectId
+        ? { ...p, status: "onaylandi", selected_quote_id: quoteId, updated_at: new Date().toISOString() }
+        : p
+    );
+    writeDemoStore(store);
+    return;
+  }
+
+  const { error } = await supabase
+    .from("renovation_projects")
+    .update({ status: "onaylandi", selected_quote_id: quoteId })
+    .eq("id", projectId);
+
+  if (error) throw new Error(error.message);
+}
+
+export async function completeRenovationProject(
+  project: RenovationProject,
+  finalCost: number,
+  shareAnonymously: boolean,
+  settings: BuildingSettings,
+  apartmentCount: number
+): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  const safeAptCount = Math.max(1, apartmentCount);
+
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    const now = new Date().toISOString();
+    store.renovation_projects = store.renovation_projects.map((p) =>
+      p.id === project.id
+        ? {
+            ...p,
+            status: "tamamlandi",
+            final_cost: finalCost,
+            shared_to_benchmark: shareAnonymously || p.shared_to_benchmark,
+            updated_at: now,
+          }
+        : p
+    );
+
+    if (shareAnonymously && !project.shared_to_benchmark) {
+      store.regional_benchmarks.unshift({
+        id: `bench-${crypto.randomUUID()}`,
+        city: settings.city,
+        district: settings.district,
+        category: project.category,
+        work_title: project.title,
+        apartment_count: safeAptCount,
+        total_cost: finalCost,
+        completed_year: new Date().getFullYear(),
+        source_label: "Anonim Apartman Paylaşımı",
+        notes: project.description,
+        created_at: now,
+      });
+    }
+
+    writeDemoStore(store);
+    return;
+  }
+
+  const { error } = await supabase
+    .from("renovation_projects")
+    .update({
+      status: "tamamlandi",
+      final_cost: finalCost,
+      shared_to_benchmark: shareAnonymously || project.shared_to_benchmark,
+    })
+    .eq("id", project.id);
+
+  if (error) throw new Error(error.message);
+
+  if (shareAnonymously && !project.shared_to_benchmark) {
+    const { error: benchError } = await supabase.from("regional_renovation_benchmarks").insert({
+      city: settings.city,
+      district: settings.district,
+      category: project.category,
+      work_title: project.title,
+      apartment_count: safeAptCount,
+      total_cost: finalCost,
+      completed_year: new Date().getFullYear(),
+      source_label: "Anonim Apartman Paylaşımı",
+      notes: project.description,
+    });
+    if (benchError) throw new Error(benchError.message);
+  }
 }
 
 export function resetDemoStore(): void {
