@@ -25,6 +25,7 @@ interface DuesTrackingViewProps {
   onChangePeriod: (year: number, month: number) => void;
   records: DuesRecordWithApartment[];
   apartmentCount: number;
+  isAdmin: boolean;
   onOpenBulkCreate: () => void;
   onOpenPayment: (record: DuesRecordWithApartment) => void;
   onQuickMarkPaid: (record: DuesRecordWithApartment) => void;
@@ -37,6 +38,7 @@ export function DuesTrackingView({
   onChangePeriod,
   records,
   apartmentCount,
+  isAdmin,
   onOpenBulkCreate,
   onOpenPayment,
   onQuickMarkPaid,
@@ -125,15 +127,17 @@ export function DuesTrackingView({
           </select>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenBulkCreate}
-          disabled={apartmentCount === 0}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-40"
-        >
-          <PlusCircle className="h-4 w-4" />
-          Dönem Aidatı Oluştur
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={onOpenBulkCreate}
+            disabled={apartmentCount === 0}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-40"
+          >
+            <PlusCircle className="h-4 w-4" />
+            Dönem Aidatı Oluştur
+          </button>
+        ) : null}
       </div>
 
       {/* Tahsilat İlerleme Kartı */}
@@ -195,7 +199,7 @@ export function DuesTrackingView({
                   <th className="px-4 py-3.5 text-right">Ödenen</th>
                   <th className="px-4 py-3.5 text-right">Kalan</th>
                   <th className="px-4 py-3.5">Durum</th>
-                  <th className="px-4 py-3.5 text-right">İşlemler</th>
+                  {isAdmin ? <th className="px-4 py-3.5 text-right">İşlemler</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -248,37 +252,39 @@ export function DuesTrackingView({
                           {statusMeta.label}
                         </span>
                       </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {rec.status !== "odendi" ? (
+                      {isAdmin ? (
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {rec.status !== "odendi" ? (
+                              <button
+                                type="button"
+                                onClick={() => onQuickMarkPaid(rec)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
+                                title="Tamamını Ödendi İşaretle"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Ödendi
+                              </button>
+                            ) : null}
                             <button
                               type="button"
-                              onClick={() => onQuickMarkPaid(rec)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700 transition hover:bg-emerald-100"
-                              title="Tamamını Ödendi İşaretle"
+                              onClick={() => onOpenPayment(rec)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Ödendi
+                              <CreditCard className="h-3.5 w-3.5" />
+                              Tahsilat
                             </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => onOpenPayment(rec)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-                          >
-                            <CreditCard className="h-3.5 w-3.5" />
-                            Tahsilat
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteRecord(rec)}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                            title="Kaydı Sil"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteRecord(rec)}
+                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                              title="Kaydı Sil"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}

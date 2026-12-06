@@ -8,45 +8,82 @@ import {
   CheckCircle2,
   Database,
   Home,
+  Landmark,
   LogOut,
   RotateCcw,
+  Settings,
+  Shield,
   Users,
   Wallet,
 } from "lucide-react";
 import {
   createApartment,
+  createCashTransaction,
   createResident,
   deleteApartment,
+  deleteCashTransaction,
   deleteDuesRecord,
   deleteResident,
   fetchDashboardData,
   generateMonthlyDues,
   recordDuesPayment,
   resetDemoStore,
+  setDemoActiveRole,
+  type TreasurySummary,
   updateApartment,
+  updateBuildingSettings,
   updateResident,
+  updateUserProfileRole,
 } from "@/lib/apartman-service";
-import { formatCurrency, TURKISH_MONTHS } from "@/lib/format";
+import { formatCurrency, getAppRoleLabel, TURKISH_MONTHS } from "@/lib/format";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   Apartment,
   ApartmentInput,
   ApartmentWithResidents,
+  AppUserRole,
+  BuildingSettings,
+  BuildingSettingsInput,
   BulkDuesInput,
+  CashTransaction,
+  CashTransactionInput,
   DuesPaymentInput,
   DuesRecordWithApartment,
   Resident,
   ResidentInput,
+  UserProfile,
 } from "@/types/database";
 import { ApartmentModal } from "./apartment-modal";
 import { ApartmentsResidentsView } from "./apartments-residents-view";
 import { BulkDuesModal } from "./bulk-dues-modal";
+import { CashTransactionModal } from "./cash-transaction-modal";
 import { DuesTrackingView } from "./dues-tracking-view";
 import { PaymentModal } from "./payment-modal";
 import { ResidentModal } from "./resident-modal";
+import { SettingsRolesModal } from "./settings-roles-modal";
 import { SupabaseSetupModal } from "./supabase-setup-modal";
+import { TreasuryView } from "./treasury-view";
 
-type ActiveTab = "apartments" | "dues";
+type ActiveTab = "apartments" | "dues" | "treasury";
+
+const DEFAULT_SETTINGS: BuildingSettings = {
+  id: 1,
+  building_name: "Apartman Aidat Yönetimi",
+  city: "İstanbul",
+  district: "Kadıköy",
+  opening_balance: 0,
+  updated_at: "",
+};
+
+const DEFAULT_TREASURY: TreasurySummary = {
+  openingBalance: 0,
+  cumulativeBalance: 0,
+  periodDuesIncome: 0,
+  periodExtraIncome: 0,
+  periodTotalIncome: 0,
+  periodTotalExpense: 0,
+  periodNet: 0,
+};
 
 export function ApartmanDashboard() {
   const router = useRouter();
@@ -56,8 +93,16 @@ export function ApartmanDashboard() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("apartments");
   const [mode, setMode] = useState<"supabase" | "demo">("demo");
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [currentUserRole, setCurrentUserRole] = useState<AppUserRole>("yonetici");
+  const [currentProfile, setCurrentProfile] = useState<UserProfile | null>(null);
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [buildingSettings, setBuildingSettings] = useState<BuildingSettings>(DEFAULT_SETTINGS);
   const [apartments, setApartments] = useState<ApartmentWithResidents[]>([]);
   const [duesRecords, setDuesRecords] = useState<DuesRecordWithApartment[]>([]);
+  const [cashTransactions, setCashTransactions] = useState<CashTransaction[]>([]);
+  const [treasury, setTreasury] = useState<TreasurySummary>(DEFAULT_TREASURY);
+  const [phase1SchemaMissing, setPhase1SchemaMissing] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -74,7 +119,11 @@ export function ApartmanDashboard() {
 
   const [bulkDuesModalOpen, setBulkDuesModalOpen] = useState(false);
   const [paymentRecord, setPaymentRecord] = useState<DuesRecordWithApartment | null>(null);
+  const [cashModalOpen, setCashModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [setupModalOpen, setSetupModalOpen] = useState(false);
+
+  const isAdmin = currentUserRole === "yonetici";
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -89,8 +138,15 @@ export function ApartmanDashboard() {
     try {
       const payload = await fetchDashboardData(periodYear, periodMonth);
       setMode(payload.mode);
+      setCurrentUserRole(payload.currentUserRole);
+      setCurrentProfile(payload.currentProfile);
+      setProfiles(payload.profiles);
+      setBuildingSettings(payload.buildingSettings);
       setApartments(payload.apartments);
       setDuesRecords(payload.duesRecords);
+      setCashTransactions(payload.cashTransactions);
+      setTreasury(payload.treasury);
+      setPhase1SchemaMissing(payload.phase1SchemaMissing);
     } catch (err) {
       setErrorBanner(
         err instanceof Error
@@ -108,8 +164,15 @@ export function ApartmanDashboard() {
       .then((payload) => {
         if (!active) return;
         setMode(payload.mode);
+        setCurrentUserRole(payload.currentUserRole);
+        setCurrentProfile(payload.currentProfile);
+        setProfiles(payload.profiles);
+        setBuildingSettings(payload.buildingSettings);
         setApartments(payload.apartments);
         setDuesRecords(payload.duesRecords);
+        setCashTransactions(payload.cashTransactions);
+        setTreasury(payload.treasury);
+        setPhase1SchemaMissing(payload.phase1SchemaMissing);
         setErrorBanner(null);
       })
       .catch((err) => {
@@ -128,6 +191,25 @@ export function ApartmanDashboard() {
     };
   }, [periodYear, periodMonth]);
 
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !isSupabaseConfigured()) return;
+
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      if (!data.user) {
+        router.replace("/giris");
+        return;
+      }
+      setUserEmail(data.user.email ?? null);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
   const stats = useMemo(() => {
     const totalApartments = apartments.length;
     const occupiedCount = apartments.filter((a) => a.is_occupied).length;
@@ -139,7 +221,6 @@ export function ApartmanDashboard() {
 
     const totalDue = duesRecords.reduce((sum, r) => sum + r.amount_due, 0);
     const totalPaid = duesRecords.reduce((sum, r) => sum + r.amount_paid, 0);
-    const remainingDebt = Math.max(0, totalDue - totalPaid);
     const collectionPct = totalDue > 0 ? Math.round((totalPaid / totalDue) * 100) : 0;
 
     return {
@@ -151,7 +232,6 @@ export function ApartmanDashboard() {
       kiraciCount,
       totalDue,
       totalPaid,
-      remainingDebt,
       collectionPct,
     };
   }, [apartments, duesRecords]);
@@ -282,24 +362,45 @@ export function ApartmanDashboard() {
     }
   };
 
-  useEffect(() => {
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase || !isSupabaseConfigured()) return;
+  // Treasury & Settings handlers
+  const handleCreateCashTransaction = async (input: CashTransactionInput) => {
+    await createCashTransaction(input);
+    showToast("Kasa hareketi ve fatura kaydedildi.");
+    await loadData();
+  };
 
-    let active = true;
-    supabase.auth.getUser().then(({ data }) => {
-      if (!active) return;
-      if (!data.user) {
-        router.replace("/giris");
-        return;
-      }
-      setUserEmail(data.user.email ?? null);
-    });
+  const handleDeleteCashTransaction = async (tx: CashTransaction) => {
+    const confirmed = window.confirm(`"${tx.title}" kaydını silmek istiyor musunuz?`);
+    if (!confirmed) return;
+    try {
+      await deleteCashTransaction(tx);
+      showToast("Kasa hareketi silindi.");
+      await loadData();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Kasa hareketi silinemedi.");
+    }
+  };
 
-    return () => {
-      active = false;
-    };
-  }, [router]);
+  const handleSaveBuildingSettings = async (input: BuildingSettingsInput) => {
+    await updateBuildingSettings(input);
+    await loadData();
+  };
+
+  const handleSaveUserRole = async (
+    userId: string,
+    role: AppUserRole,
+    apartmentId: string | null,
+    fullName: string | null
+  ) => {
+    await updateUserProfileRole(userId, role, apartmentId, fullName);
+    await loadData();
+  };
+
+  const handleSwitchDemoRole = async (role: AppUserRole) => {
+    setDemoActiveRole(role);
+    showToast(`Demo görünümü "${getAppRoleLabel(role)}" olarak değiştirildi.`);
+    await loadData();
+  };
 
   const handleSignOut = async () => {
     const supabase = getSupabaseBrowserClient();
@@ -329,23 +430,69 @@ export function ApartmanDashboard() {
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                Apartman Aidat Yönetimi
+                {buildingSettings.building_name || "Apartman Aidat Yönetimi"}
               </h1>
               <p className="text-xs text-slate-500">
-                Daire, sakin (malik/kiracı) ve dönemlik aidat takip paneli
+                {buildingSettings.city} / {buildingSettings.district} • Daire, aidat ve şeffaf kasa
+                takibi
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {mode === "demo" ? (
+              <>
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchDemoRole("yonetici")}
+                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                      isAdmin ? "bg-white text-emerald-700 shadow-xs" : "text-slate-500"
+                    }`}
+                  >
+                    Yönetici
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchDemoRole("sakin")}
+                    className={`rounded-lg px-2.5 py-1 font-medium transition ${
+                      !isAdmin ? "bg-white text-indigo-700 shadow-xs" : "text-slate-500"
+                    }`}
+                  >
+                    Sakin
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleResetDemo}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Sıfırla
+                </button>
+              </>
+            ) : (
+              <span
+                className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+                  isAdmin
+                    ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-600/20"
+                    : "bg-sky-50 text-sky-700 ring-1 ring-sky-600/20"
+                }`}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                {getAppRoleLabel(currentUserRole)}
+              </span>
+            )}
+
+            {isAdmin ? (
               <button
                 type="button"
-                onClick={handleResetDemo}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+                onClick={() => setSettingsModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Demo Veriyi Sıfırla
+                <Settings className="h-3.5 w-3.5" />
+                Ayarlar & Yetkiler
               </button>
             ) : null}
 
@@ -359,7 +506,7 @@ export function ApartmanDashboard() {
               }`}
             >
               <Database className="h-3.5 w-3.5" />
-              {mode === "supabase" ? "Supabase Bağlı" : "Demo Modu • Supabase Bağla"}
+              {mode === "supabase" ? "Supabase Bağlı" : "Demo Modu"}
             </button>
 
             {mode === "supabase" && userEmail ? (
@@ -388,6 +535,20 @@ export function ApartmanDashboard() {
           <div className="fixed right-5 bottom-5 z-50 flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-lg">
             <CheckCircle2 className="h-4 w-4 text-emerald-400" />
             {toast}
+          </div>
+        ) : null}
+
+        {phase1SchemaMissing ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div>
+              <strong>Faz 1 veritabanı tabloları henüz oluşturulmamış:</strong> Aylık kasa, fatura
+              yükleme ve rol yetkilendirmesinin canlı Supabase üzerinde çalışması için{" "}
+              <code className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-xs">
+                supabase/migrations/003_roles_treasury_invoices.sql
+              </code>{" "}
+              dosyasını Supabase SQL Editor&apos;de çalıştırın.
+            </div>
           </div>
         ) : null}
 
@@ -456,22 +617,22 @@ export function ApartmanDashboard() {
 
           <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-500">Bekleyen Alacak</span>
-              <span className="rounded-lg bg-rose-50 p-1.5 text-rose-600">
-                <AlertCircle className="h-4 w-4" />
+              <span className="text-xs font-medium text-slate-500">Güncel Kasa Bakiyesi</span>
+              <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700">
+                <Landmark className="h-4 w-4" />
               </span>
             </div>
-            <div className="mt-2 text-2xl font-bold text-rose-600">
-              {formatCurrency(stats.remainingDebt)}
+            <div className="mt-2 text-2xl font-bold text-slate-900">
+              {formatCurrency(treasury.cumulativeBalance)}
             </div>
             <div className="mt-1 text-xs text-slate-500">
-              {duesRecords.filter((d) => d.status !== "odendi").length} dairede açık bakiye
+              {TURKISH_MONTHS[periodMonth - 1]} harcama: {formatCurrency(treasury.periodTotalExpense)}
             </div>
           </div>
         </section>
 
         {/* Sekme Çubuğu */}
-        <div className="flex items-center gap-2 border-b border-slate-200">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
           <button
             type="button"
             onClick={() => setActiveTab("apartments")}
@@ -503,6 +664,22 @@ export function ApartmanDashboard() {
               {duesRecords.length}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("treasury")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+              activeTab === "treasury"
+                ? "border-emerald-600 text-emerald-700"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <Landmark className="h-4 w-4" />
+            Aylık Kasa & Faturalar
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+              {cashTransactions.length}
+            </span>
+          </button>
         </div>
 
         {/* İçerik */}
@@ -518,6 +695,7 @@ export function ApartmanDashboard() {
         ) : activeTab === "apartments" ? (
           <ApartmentsResidentsView
             apartments={apartments}
+            isAdmin={isAdmin}
             onAddApartment={() => {
               setEditingApartment(null);
               setApartmentModalOpen(true);
@@ -540,7 +718,7 @@ export function ApartmanDashboard() {
             onDeactivateResident={handleDeactivateResident}
             onDeleteResident={handleDeleteResident}
           />
-        ) : (
+        ) : activeTab === "dues" ? (
           <DuesTrackingView
             periodYear={periodYear}
             periodMonth={periodMonth}
@@ -550,10 +728,26 @@ export function ApartmanDashboard() {
             }}
             records={duesRecords}
             apartmentCount={apartments.length}
+            isAdmin={isAdmin}
             onOpenBulkCreate={() => setBulkDuesModalOpen(true)}
             onOpenPayment={(rec) => setPaymentRecord(rec)}
             onQuickMarkPaid={handleQuickMarkPaid}
             onDeleteRecord={handleDeleteDuesRecord}
+          />
+        ) : (
+          <TreasuryView
+            periodYear={periodYear}
+            periodMonth={periodMonth}
+            onChangePeriod={(yr, mo) => {
+              setPeriodYear(yr);
+              setPeriodMonth(mo);
+            }}
+            treasury={treasury}
+            transactions={cashTransactions}
+            isAdmin={isAdmin}
+            onOpenAddTransaction={() => setCashModalOpen(true)}
+            onDeleteTransaction={handleDeleteCashTransaction}
+            onNotifyError={(msg) => setErrorBanner(msg)}
           />
         )}
       </main>
@@ -589,6 +783,25 @@ export function ApartmanDashboard() {
         record={paymentRecord}
         onClose={() => setPaymentRecord(null)}
         onSubmit={handlePaymentSubmit}
+      />
+
+      <CashTransactionModal
+        open={cashModalOpen}
+        periodYear={periodYear}
+        periodMonth={periodMonth}
+        onClose={() => setCashModalOpen(false)}
+        onSubmit={handleCreateCashTransaction}
+      />
+
+      <SettingsRolesModal
+        open={settingsModalOpen}
+        settings={buildingSettings}
+        profiles={profiles}
+        apartments={apartments}
+        currentUserId={currentProfile?.user_id}
+        onClose={() => setSettingsModalOpen(false)}
+        onSaveSettings={handleSaveBuildingSettings}
+        onSaveUserRole={handleSaveUserRole}
       />
 
       <SupabaseSetupModal

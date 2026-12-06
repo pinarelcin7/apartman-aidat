@@ -1,8 +1,21 @@
 export type ResidentRole = "malik" | "kiraci";
 
+export type AppUserRole = "yonetici" | "sakin";
+
 export type DuesStatus = "bekliyor" | "kismi" | "odendi" | "gecikti";
 
 export type PaymentMethod = "nakit" | "havale_eft" | "kredi_karti" | "otomatik";
+
+export type CashTransactionType = "gider" | "ek_gelir";
+
+export type CashCategory =
+  | "elektrik_su"
+  | "temizlik"
+  | "asansor"
+  | "tamirat_tadilat"
+  | "yakit"
+  | "yonetim_diger"
+  | "ek_gelir";
 
 export interface Apartment {
   id: string;
@@ -49,6 +62,44 @@ export interface DuesRecord {
   payment_method: PaymentMethod | null;
   status: DuesStatus;
   notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BuildingSettings {
+  id: number;
+  building_name: string;
+  city: string;
+  district: string;
+  opening_balance: number;
+  updated_at: string;
+}
+
+export interface UserProfile {
+  user_id: string;
+  email: string;
+  full_name: string | null;
+  role: AppUserRole;
+  apartment_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CashTransaction {
+  id: string;
+  tx_type: CashTransactionType;
+  category: CashCategory;
+  title: string;
+  vendor_name: string | null;
+  amount: number;
+  tx_date: string;
+  period_year: number;
+  period_month: number;
+  payment_method: PaymentMethod | null;
+  invoice_path: string | null;
+  invoice_name: string | null;
+  notes: string | null;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -100,4 +151,23 @@ export interface BulkDuesInput {
   title: string;
   due_date: string;
   override_amount?: number | null;
+}
+
+export interface CashTransactionInput {
+  tx_type: CashTransactionType;
+  category: CashCategory;
+  title: string;
+  vendor_name: string | null;
+  amount: number;
+  tx_date: string;
+  payment_method: PaymentMethod | null;
+  notes: string | null;
+  invoice_file?: File | null;
+}
+
+export interface BuildingSettingsInput {
+  building_name: string;
+  city: string;
+  district: string;
+  opening_balance: number;
 }

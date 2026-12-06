@@ -5,15 +5,21 @@ import type {
   Apartment,
   ApartmentInput,
   ApartmentWithResidents,
+  AppUserRole,
+  BuildingSettings,
+  BuildingSettingsInput,
   BulkDuesInput,
+  CashTransaction,
+  CashTransactionInput,
   DuesPaymentInput,
   DuesRecord,
   DuesRecordWithApartment,
   Resident,
   ResidentInput,
+  UserProfile,
 } from "@/types/database";
 
-const DEMO_STORAGE_KEY = "apartman_aidat_demo_v1";
+const DEMO_STORAGE_KEY = "apartman_aidat_demo_v2";
 
 function readDemoStore(): DemoStore {
   if (typeof window === "undefined") {
@@ -26,7 +32,11 @@ function readDemoStore(): DemoStore {
     return initial;
   }
   try {
-    return JSON.parse(raw) as DemoStore;
+    const parsed = JSON.parse(raw) as Partial<DemoStore>;
+    return {
+      ...structuredClone(INITIAL_DEMO_STORE),
+      ...parsed,
+    };
   } catch {
     const initial = structuredClone(INITIAL_DEMO_STORE);
     window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(initial));
@@ -60,6 +70,22 @@ function normalizeDuesRecord(row: DuesRecord): DuesRecord {
   };
 }
 
+function normalizeCashTransaction(row: CashTransaction): CashTransaction {
+  return {
+    ...row,
+    amount: Number(row.amount),
+    period_year: Number(row.period_year),
+    period_month: Number(row.period_month),
+  };
+}
+
+function normalizeBuildingSettings(row: BuildingSettings): BuildingSettings {
+  return {
+    ...row,
+    opening_balance: Number(row.opening_balance),
+  };
+}
+
 function sortApartments(list: ApartmentWithResidents[]): ApartmentWithResidents[] {
   return [...list].sort((a, b) => {
     const blockCmp = a.block.localeCompare(b.block, "tr");
@@ -69,10 +95,77 @@ function sortApartments(list: ApartmentWithResidents[]): ApartmentWithResidents[
   });
 }
 
+export interface TreasurySummary {
+  openingBalance: number;
+  cumulativeBalance: number;
+  periodDuesIncome: number;
+  periodExtraIncome: number;
+  periodTotalIncome: number;
+  periodTotalExpense: number;
+  periodNet: number;
+}
+
 export interface DashboardPayload {
   mode: "supabase" | "demo";
+  currentUserRole: AppUserRole;
+  currentProfile: UserProfile | null;
+  profiles: UserProfile[];
+  buildingSettings: BuildingSettings;
   apartments: ApartmentWithResidents[];
   duesRecords: DuesRecordWithApartment[];
+  cashTransactions: CashTransaction[];
+  treasury: TreasurySummary;
+  phase1SchemaMissing: boolean;
+}
+
+function computeTreasury(
+  openingBalance: number,
+  allDues: DuesRecord[],
+  allCash: CashTransaction[],
+  periodYear: number,
+  periodMonth: number
+): TreasurySummary {
+  const totalDuesPaidAll = allDues.reduce((sum, d) => sum + Number(d.amount_paid), 0);
+  const totalExtraAll = allCash
+    .filter((t) => t.tx_type === "ek_gelir")
+    .reduce((sum, t) => sum + Number(t.amount), 0);
+  const totalExpenseAll = allCash
+    .filter((t) => t.tx_type === "gider")
+    .reduce((sum, t) => sum + Number(t.amount), 0);
+
+  const periodDuesIncome = allDues
+    .filter((d) => d.period_year === periodYear && d.period_month === periodMonth)
+    .reduce((sum, d) => sum + Number(d.amount_paid), 0);
+
+  const periodExtraIncome = allCash
+    .filter(
+      (t) =>
+        t.period_year === periodYear &&
+        t.period_month === periodMonth &&
+        t.tx_type === "ek_gelir"
+    )
+    .reduce((sum, t) => sum + Number(t.amount), 0);
+
+  const periodTotalExpense = allCash
+    .filter(
+      (t) =>
+        t.period_year === periodYear &&
+        t.period_month === periodMonth &&
+        t.tx_type === "gider"
+    )
+    .reduce((sum, t) => sum + Number(t.amount), 0);
+
+  const periodTotalIncome = periodDuesIncome + periodExtraIncome;
+
+  return {
+    openingBalance,
+    cumulativeBalance: openingBalance + totalDuesPaidAll + totalExtraAll - totalExpenseAll,
+    periodDuesIncome,
+    periodExtraIncome,
+    periodTotalIncome,
+    periodTotalExpense,
+    periodNet: periodTotalIncome - periodTotalExpense,
+  };
 }
 
 export async function fetchDashboardData(
@@ -98,7 +191,8 @@ export async function fetchDashboardData(
     );
 
     const aptMap = new Map(apartments.map((a) => [a.id, a]));
-    const duesRecords: DuesRecordWithApartment[] = store.dues_records
+    const allDues = store.dues_records.map(normalizeDuesRecord);
+    const duesRecords: DuesRecordWithApartment[] = allDues
       .filter((d) => d.period_year === periodYear && d.period_month === periodMonth)
       .map((d) => {
         const apt = aptMap.get(d.apartment_id);
@@ -107,7 +201,7 @@ export async function fetchDashboardData(
           apt?.residents.find((r) => r.is_active) ??
           null;
         return {
-          ...normalizeDuesRecord(d),
+          ...d,
           apartment: apt!,
           primaryResident,
         };
@@ -121,26 +215,82 @@ export async function fetchDashboardData(
         });
       });
 
+    const allCash = store.cash_transactions.map(normalizeCashTransaction);
+    const cashTransactions = allCash
+      .filter((t) => t.period_year === periodYear && t.period_month === periodMonth)
+      .sort((a, b) => b.tx_date.localeCompare(a.tx_date));
+
+    const settings = normalizeBuildingSettings(store.building_settings);
+
     return {
       mode: "demo",
+      currentUserRole: store.demo_active_role,
+      currentProfile:
+        store.user_profiles.find((p) => p.role === store.demo_active_role) ??
+        store.user_profiles[0] ??
+        null,
+      profiles: store.user_profiles,
+      buildingSettings: settings,
       apartments,
       duesRecords,
+      cashTransactions,
+      treasury: computeTreasury(
+        settings.opening_balance,
+        allDues,
+        allCash,
+        periodYear,
+        periodMonth
+      ),
+      phase1SchemaMissing: false,
     };
   }
 
   const [aptResult, resResult, duesResult] = await Promise.all([
     supabase.from("apartments").select("*").order("block").order("floor").order("door_number"),
     supabase.from("residents").select("*").order("is_active", { ascending: false }).order("full_name"),
-    supabase
-      .from("dues_records")
-      .select("*")
-      .eq("period_year", periodYear)
-      .eq("period_month", periodMonth),
+    supabase.from("dues_records").select("*"),
   ]);
 
   if (aptResult.error) throw new Error(aptResult.error.message);
   if (resResult.error) throw new Error(resResult.error.message);
   if (duesResult.error) throw new Error(duesResult.error.message);
+
+  // Faz 1 tabloları henüz SQL Editor'de çalıştırılmadıysa uygulamanın çökmesini önle
+  let phase1SchemaMissing = false;
+  let currentProfile: UserProfile | null = null;
+  let profiles: UserProfile[] = [];
+  let buildingSettings: BuildingSettings = {
+    id: 1,
+    building_name: "Apartmanım",
+    city: "İstanbul",
+    district: "Kadıköy",
+    opening_balance: 0,
+    updated_at: new Date().toISOString(),
+  };
+  let allCash: CashTransaction[] = [];
+
+  const profileRpc = await supabase.rpc("ensure_my_profile");
+  if (profileRpc.error) {
+    phase1SchemaMissing = true;
+  } else {
+    currentProfile = profileRpc.data as UserProfile;
+
+    const [settingsRes, cashRes, profilesRes] = await Promise.all([
+      supabase.from("building_settings").select("*").eq("id", 1).maybeSingle(),
+      supabase.from("cash_transactions").select("*").order("tx_date", { ascending: false }),
+      supabase.from("user_profiles").select("*").order("created_at", { ascending: true }),
+    ]);
+
+    if (settingsRes.data) {
+      buildingSettings = normalizeBuildingSettings(settingsRes.data as BuildingSettings);
+    }
+    if (cashRes.data) {
+      allCash = (cashRes.data as CashTransaction[]).map(normalizeCashTransaction);
+    }
+    if (profilesRes.data) {
+      profiles = profilesRes.data as UserProfile[];
+    }
+  }
 
   const residentsByApt = new Map<string, Resident[]>();
   for (const res of (resResult.data ?? []) as Resident[]) {
@@ -157,7 +307,10 @@ export async function fetchDashboardData(
   );
 
   const aptMap = new Map(apartments.map((a) => [a.id, a]));
-  const duesRecords: DuesRecordWithApartment[] = ((duesResult.data ?? []) as DuesRecord[])
+  const allDues = ((duesResult.data ?? []) as DuesRecord[]).map(normalizeDuesRecord);
+
+  const duesRecords: DuesRecordWithApartment[] = allDues
+    .filter((d) => d.period_year === periodYear && d.period_month === periodMonth)
     .map((d) => {
       const apt = aptMap.get(d.apartment_id);
       const primaryResident =
@@ -165,7 +318,7 @@ export async function fetchDashboardData(
         apt?.residents.find((r) => r.is_active) ??
         null;
       return {
-        ...normalizeDuesRecord(d),
+        ...d,
         apartment: apt!,
         primaryResident,
       };
@@ -179,10 +332,27 @@ export async function fetchDashboardData(
       });
     });
 
+  const cashTransactions = allCash.filter(
+    (t) => t.period_year === periodYear && t.period_month === periodMonth
+  );
+
   return {
     mode: "supabase",
+    currentUserRole: currentProfile?.role ?? "yonetici",
+    currentProfile,
+    profiles,
+    buildingSettings,
     apartments,
     duesRecords,
+    cashTransactions,
+    treasury: computeTreasury(
+      buildingSettings.opening_balance,
+      allDues,
+      allCash,
+      periodYear,
+      periodMonth
+    ),
+    phase1SchemaMissing,
   };
 }
 
@@ -541,6 +711,222 @@ export async function deleteDuesRecord(id: string): Promise<void> {
 
   const { error } = await supabase.from("dues_records").delete().eq("id", id);
   if (error) throw new Error(error.message);
+}
+
+function sanitizeFileName(name: string): string {
+  return name
+    .normalize("NFKD")
+    .replace(/[^\w.-]+/g, "_")
+    .replace(/_+/g, "_");
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Dosya okunamadı."));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function createCashTransaction(
+  input: CashTransactionInput
+): Promise<CashTransaction> {
+  const [yearStr, monthStr] = input.tx_date.split("-");
+  const periodYear = Number(yearStr) || new Date().getFullYear();
+  const periodMonth = Number(monthStr) || new Date().getMonth() + 1;
+
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    const now = new Date().toISOString();
+    let invoicePath: string | null = null;
+    let invoiceName: string | null = null;
+
+    if (input.invoice_file) {
+      invoiceName = input.invoice_file.name;
+      invoicePath = await fileToDataUrl(input.invoice_file);
+    }
+
+    const created: CashTransaction = {
+      id: `tx-${crypto.randomUUID()}`,
+      tx_type: input.tx_type,
+      category: input.category,
+      title: input.title.trim(),
+      vendor_name: input.vendor_name?.trim() || null,
+      amount: input.amount,
+      tx_date: input.tx_date,
+      period_year: periodYear,
+      period_month: periodMonth,
+      payment_method: input.payment_method,
+      invoice_path: invoicePath,
+      invoice_name: invoiceName,
+      notes: input.notes?.trim() || null,
+      created_by: "demo-admin-1",
+      created_at: now,
+      updated_at: now,
+    };
+    store.cash_transactions.push(created);
+    writeDemoStore(store);
+    return created;
+  }
+
+  let invoicePath: string | null = null;
+  let invoiceName: string | null = null;
+
+  if (input.invoice_file) {
+    invoiceName = input.invoice_file.name;
+    const safeName = sanitizeFileName(input.invoice_file.name);
+    const objectPath = `${periodYear}/${String(periodMonth).padStart(2, "0")}/${crypto.randomUUID()}-${safeName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("invoices")
+      .upload(objectPath, input.invoice_file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(`Fatura yüklenemedi: ${uploadError.message}`);
+    }
+    invoicePath = objectPath;
+  }
+
+  const { data: authData } = await supabase.auth.getUser();
+
+  const { data, error } = await supabase
+    .from("cash_transactions")
+    .insert({
+      tx_type: input.tx_type,
+      category: input.category,
+      title: input.title.trim(),
+      vendor_name: input.vendor_name?.trim() || null,
+      amount: input.amount,
+      tx_date: input.tx_date,
+      period_year: periodYear,
+      period_month: periodMonth,
+      payment_method: input.payment_method,
+      invoice_path: invoicePath,
+      invoice_name: invoiceName,
+      notes: input.notes?.trim() || null,
+      created_by: authData.user?.id ?? null,
+    })
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return normalizeCashTransaction(data as CashTransaction);
+}
+
+export async function deleteCashTransaction(tx: CashTransaction): Promise<void> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    store.cash_transactions = store.cash_transactions.filter((t) => t.id !== tx.id);
+    writeDemoStore(store);
+    return;
+  }
+
+  if (tx.invoice_path) {
+    await supabase.storage.from("invoices").remove([tx.invoice_path]);
+  }
+
+  const { error } = await supabase.from("cash_transactions").delete().eq("id", tx.id);
+  if (error) throw new Error(error.message);
+}
+
+export async function getInvoiceAccessUrl(tx: CashTransaction): Promise<string | null> {
+  if (!tx.invoice_path) return null;
+
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    return tx.invoice_path;
+  }
+
+  const { data, error } = await supabase.storage
+    .from("invoices")
+    .createSignedUrl(tx.invoice_path, 300);
+
+  if (error) throw new Error(`Fatura linki alınamadı: ${error.message}`);
+  return data.signedUrl;
+}
+
+export async function updateBuildingSettings(
+  input: BuildingSettingsInput
+): Promise<BuildingSettings> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    const updated: BuildingSettings = {
+      id: 1,
+      building_name: input.building_name.trim(),
+      city: input.city.trim(),
+      district: input.district.trim(),
+      opening_balance: input.opening_balance,
+      updated_at: new Date().toISOString(),
+    };
+    store.building_settings = updated;
+    writeDemoStore(store);
+    return updated;
+  }
+
+  const { data, error } = await supabase
+    .from("building_settings")
+    .upsert({
+      id: 1,
+      building_name: input.building_name.trim(),
+      city: input.city.trim(),
+      district: input.district.trim(),
+      opening_balance: input.opening_balance,
+    })
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return normalizeBuildingSettings(data as BuildingSettings);
+}
+
+export async function updateUserProfileRole(
+  userId: string,
+  role: AppUserRole,
+  apartmentId: string | null,
+  fullName: string | null
+): Promise<UserProfile> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase || !isSupabaseConfigured()) {
+    const store = readDemoStore();
+    const idx = store.user_profiles.findIndex((p) => p.user_id === userId);
+    if (idx === -1) throw new Error("Kullanıcı bulunamadı.");
+    const updated: UserProfile = {
+      ...store.user_profiles[idx],
+      role,
+      apartment_id: apartmentId,
+      full_name: fullName?.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+    store.user_profiles[idx] = updated;
+    writeDemoStore(store);
+    return updated;
+  }
+
+  const { data, error } = await supabase
+    .from("user_profiles")
+    .update({
+      role,
+      apartment_id: apartmentId,
+      full_name: fullName?.trim() || null,
+    })
+    .eq("user_id", userId)
+    .select()
+    .single();
+
+  if (error) throw new Error(error.message);
+  return data as UserProfile;
+}
+
+export function setDemoActiveRole(role: AppUserRole): void {
+  const store = readDemoStore();
+  store.demo_active_role = role;
+  writeDemoStore(store);
 }
 
 export function resetDemoStore(): void {

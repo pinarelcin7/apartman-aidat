@@ -1,4 +1,10 @@
-import type { DuesStatus, PaymentMethod, ResidentRole } from "@/types/database";
+import type {
+  AppUserRole,
+  CashCategory,
+  DuesStatus,
+  PaymentMethod,
+  ResidentRole,
+} from "@/types/database";
 
 export const TURKISH_MONTHS = [
   "Ocak",
@@ -14,6 +20,16 @@ export const TURKISH_MONTHS = [
   "Kasım",
   "Aralık",
 ] as const;
+
+export const CASH_CATEGORIES: { value: CashCategory; label: string; type: "gider" | "ek_gelir" }[] = [
+  { value: "elektrik_su", label: "Elektrik / Su", type: "gider" },
+  { value: "temizlik", label: "Temizlik & Bakım", type: "gider" },
+  { value: "asansor", label: "Asansör Bakım", type: "gider" },
+  { value: "tamirat_tadilat", label: "Tamirat & Tadilat", type: "gider" },
+  { value: "yakit", label: "Yakıt / Isınma", type: "gider" },
+  { value: "yonetim_diger", label: "Yönetim & Diğer", type: "gider" },
+  { value: "ek_gelir", label: "Ek Gelir (Kira / Depozito / İade)", type: "ek_gelir" },
+];
 
 export function formatCurrency(amount: number): string {
   return new Intl.NumberFormat("tr-TR", {
@@ -41,6 +57,14 @@ export function getMonthLabel(month: number): string {
 
 export function getRoleLabel(role: ResidentRole): string {
   return role === "malik" ? "Malik (Ev Sahibi)" : "Kiracı";
+}
+
+export function getAppRoleLabel(role: AppUserRole): string {
+  return role === "yonetici" ? "Yönetici" : "Apartman Sakini";
+}
+
+export function getCashCategoryLabel(category: CashCategory): string {
+  return CASH_CATEGORIES.find((c) => c.value === category)?.label ?? category;
 }
 
 export function getPaymentMethodLabel(method: PaymentMethod | null): string {

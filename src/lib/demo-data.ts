@@ -1,14 +1,55 @@
-import type { Apartment, DuesRecord, Resident } from "@/types/database";
+import type {
+  Apartment,
+  AppUserRole,
+  BuildingSettings,
+  CashTransaction,
+  DuesRecord,
+  Resident,
+  UserProfile,
+} from "@/types/database";
 
 export interface DemoStore {
   apartments: Apartment[];
   residents: Resident[];
   dues_records: DuesRecord[];
+  cash_transactions: CashTransaction[];
+  building_settings: BuildingSettings;
+  user_profiles: UserProfile[];
+  demo_active_role: AppUserRole;
 }
 
 const nowIso = "2026-12-01T09:00:00.000Z";
 
 export const INITIAL_DEMO_STORE: DemoStore = {
+  demo_active_role: "yonetici",
+  building_settings: {
+    id: 1,
+    building_name: "Çınar Apartmanı",
+    city: "İstanbul",
+    district: "Kadıköy",
+    opening_balance: 14500,
+    updated_at: nowIso,
+  },
+  user_profiles: [
+    {
+      user_id: "demo-admin-1",
+      email: "yonetici@cinarapartmani.local",
+      full_name: "Pınar Elçin (Yönetici)",
+      role: "yonetici",
+      apartment_id: "apt-a-1",
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      user_id: "demo-resident-1",
+      email: "ufuk@cinarapartmani.local",
+      full_name: "Ufuk (Daire Sakini)",
+      role: "sakin",
+      apartment_id: "apt-a-2",
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+  ],
   apartments: [
     {
       id: "apt-a-1",
@@ -303,6 +344,62 @@ export const INITIAL_DEMO_STORE: DemoStore = {
       payment_method: "otomatik",
       status: "odendi",
       notes: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+  ],
+  cash_transactions: [
+    {
+      id: "tx-1",
+      tx_type: "gider",
+      category: "asansor",
+      title: "Aralık Ayı Asansör Periyodik Bakım",
+      vendor_name: "Anadolu Asansör Ltd.",
+      amount: 1450,
+      tx_date: "2026-12-03",
+      period_year: 2026,
+      period_month: 12,
+      payment_method: "havale_eft",
+      invoice_path: null,
+      invoice_name: null,
+      notes: "Aylık periyodik bakım ve güvenlik kontrolü",
+      created_by: "demo-admin-1",
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      id: "tx-2",
+      tx_type: "gider",
+      category: "elektrik_su",
+      title: "Ortak Alan Elektrik Faturası",
+      vendor_name: "CK Boğaziçi Elektrik",
+      amount: 920,
+      tx_date: "2026-12-04",
+      period_year: 2026,
+      period_month: 12,
+      payment_method: "otomatik",
+      invoice_path: null,
+      invoice_name: null,
+      notes: "Merdiven aydınlatma ve hidrofor tüketimi",
+      created_by: "demo-admin-1",
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    {
+      id: "tx-3",
+      tx_type: "gider",
+      category: "tamirat_tadilat",
+      title: "Giriş Kapısı Hidrolik Yay Değişimi",
+      vendor_name: "Usta Mehmet Çilingir",
+      amount: 1100,
+      tx_date: "2026-12-05",
+      period_year: 2026,
+      period_month: 12,
+      payment_method: "nakit",
+      invoice_path: null,
+      invoice_name: null,
+      notes: "İşçilik + parça dahil",
+      created_by: "demo-admin-1",
       created_at: nowIso,
       updated_at: nowIso,
     },

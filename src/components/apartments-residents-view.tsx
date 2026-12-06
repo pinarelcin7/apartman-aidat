@@ -20,6 +20,7 @@ import type { Apartment, ApartmentWithResidents, Resident } from "@/types/databa
 
 interface ApartmentsResidentsViewProps {
   apartments: ApartmentWithResidents[];
+  isAdmin: boolean;
   onAddApartment: () => void;
   onEditApartment: (apartment: Apartment) => void;
   onDeleteApartment: (apartment: Apartment) => void;
@@ -31,6 +32,7 @@ interface ApartmentsResidentsViewProps {
 
 export function ApartmentsResidentsView({
   apartments,
+  isAdmin,
   onAddApartment,
   onEditApartment,
   onDeleteApartment,
@@ -126,25 +128,27 @@ export function ApartmentsResidentsView({
           </label>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onAddResident()}
-            disabled={apartments.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
-          >
-            <UserPlus className="h-4 w-4 text-emerald-600" />
-            Sakin Ekle
-          </button>
-          <button
-            type="button"
-            onClick={onAddApartment}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-emerald-700"
-          >
-            <Plus className="h-4 w-4" />
-            Yeni Daire
-          </button>
-        </div>
+        {isAdmin ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onAddResident()}
+              disabled={apartments.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+            >
+              <UserPlus className="h-4 w-4 text-emerald-600" />
+              Sakin Ekle
+            </button>
+            <button
+              type="button"
+              onClick={onAddApartment}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-emerald-700"
+            >
+              <Plus className="h-4 w-4" />
+              Yeni Daire
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {/* Daire Kartları */}
@@ -221,14 +225,16 @@ export function ApartmentsResidentsView({
                         <Users className="h-3.5 w-3.5" />
                         Sakinler ({visibleResidents.length})
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onAddResident(apt.id)}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50"
-                      >
-                        <UserPlus className="h-3.5 w-3.5" />
-                        Sakin Ekle
-                      </button>
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => onAddResident(apt.id)}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-emerald-700 transition hover:bg-emerald-50"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          Sakin Ekle
+                        </button>
+                      ) : null}
                     </div>
 
                     {visibleResidents.length === 0 ? (
@@ -296,34 +302,36 @@ export function ApartmentsResidentsView({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => onEditResident(resident)}
-                                  className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white hover:text-slate-800"
-                                  title="Sakini Düzenle"
-                                >
-                                  <Edit3 className="h-3.5 w-3.5" />
-                                </button>
-                                {resident.is_active ? (
+                              {isAdmin ? (
+                                <div className="flex items-center gap-1">
                                   <button
                                     type="button"
-                                    onClick={() => onDeactivateResident(resident)}
-                                    className="rounded-lg p-1.5 text-slate-500 transition hover:bg-amber-50 hover:text-amber-700"
-                                    title="Ayrıldı Olarak İşaretle"
+                                    onClick={() => onEditResident(resident)}
+                                    className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white hover:text-slate-800"
+                                    title="Sakini Düzenle"
                                   >
-                                    <UserMinus className="h-3.5 w-3.5" />
+                                    <Edit3 className="h-3.5 w-3.5" />
                                   </button>
-                                ) : null}
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteResident(resident)}
-                                  className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-700"
-                                  title="Sakin Kaydını Sil"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
+                                  {resident.is_active ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDeactivateResident(resident)}
+                                      className="rounded-lg p-1.5 text-slate-500 transition hover:bg-amber-50 hover:text-amber-700"
+                                      title="Ayrıldı Olarak İşaretle"
+                                    >
+                                      <UserMinus className="h-3.5 w-3.5" />
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteResident(resident)}
+                                    className="rounded-lg p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-700"
+                                    title="Sakin Kaydını Sil"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              ) : null}
                             </div>
                           </div>
                         ))}
@@ -333,24 +341,26 @@ export function ApartmentsResidentsView({
                 </div>
 
                 {/* Kart Alt İşlemler */}
-                <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                  <button
-                    type="button"
-                    onClick={() => onEditApartment(apt)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                    Daireyi Düzenle
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteApartment(apt)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Sil
-                  </button>
-                </div>
+                {isAdmin ? (
+                  <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                    <button
+                      type="button"
+                      onClick={() => onEditApartment(apt)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Daireyi Düzenle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteApartment(apt)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Sil
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })}
